@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IDS Hyyp Local (MQTT)",
+        "description": "Connect to the MQTT broker your IP module talks to. Point the module at this broker with a DNS override for mqtt.trintel.co.za.",
+        "data": {
+          "broker": "MQTT broker host",
+          "port": "MQTT port",
+          "username": "MQTT username (optional)",
+          "password": "MQTT password (optional)",
+          "device_id": "Device ID (e.g. EAC001EC0D21476)",
+          "code": "Panel arm/disarm code",
+          "partition": "Partition to control",
+          "zone_count": "Number of zones to expose",
+          "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IDS Hyyp Local options",
+        "description": "Name your zones and tune behaviour. Leave a zone name blank to keep the default.",
+        "data": {
+          "poll_interval": "State refresh interval (seconds, 0 = events only)",
+          "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)",
+          "upstream_host": "Cloud broker host",
+          "upstream_port": "Cloud broker port"
+        }
+      }
+    }
+  }
+}

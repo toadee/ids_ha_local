@@ -1,0 +1,13 @@
+{
+  "domain": "ids_hyyp_local",
+  "name": "IDS Hyyp Local (MQTT)",
+  "codeowners": ["@toadee"],
+  "config_flow": true,
+  "documentation": "https://github.com/toadee/hass_ids_hyyp",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/toadee/hass_ids_hyyp/issues",
+  "loggers": ["custom_components.ids_hyyp_local"],
+  "requirements": ["paho-mqtt>=1.6.1"],
+  "version": "0.1.0"
+}
