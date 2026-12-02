@@ -1,5 +1,5 @@
 # Push a tag like v1.10.0 (matching manifest.json "version") to publish a Forgejo release
-# with ids_hyyp.zip attached.
+# with ids_hyyp_local.zip attached.
 name: release
 
 on:
@@ -17,7 +17,7 @@ jobs:
 
       - name: Check tag matches manifest version
         run: |
-          ver="v$(python3 -c "import json;print(json.load(open('custom_components/ids_hyyp/manifest.json'))['version'])")"
+          ver="v$(python3 -c "import json;print(json.load(open('custom_components/ids_hyyp_local/manifest.json'))['version'])")"
           if [ "$ver" != "${GITHUB_REF_NAME}" ]; then
             echo "Tag ${GITHUB_REF_NAME} does not match manifest.json version $ver"; exit 1
           fi
@@ -25,7 +25,7 @@ jobs:
       - name: Build zip
         run: |
           python3 -m compileall -q custom_components
-          cd custom_components/ids_hyyp && python3 -m zipfile -c ../../ids_hyyp.zip .
+          cd custom_components/ids_hyyp_local && python3 -m zipfile -c ../../ids_hyyp_local.zip .
 
       - name: Create release and upload asset
         env:
@@ -38,7 +38,7 @@ jobs:
             -H "Authorization: token $TOKEN" -H "Content-Type: application/json" \
             -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"body\":\"Built by Forgejo Actions from $GITHUB_SHA\"}" \
             | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
-          curl -fsS -X POST "$API/releases/$id/assets?name=ids_hyyp.zip" \
+          curl -fsS -X POST "$API/releases/$id/assets?name=ids_hyyp_local.zip" \
             -H "Authorization: token $TOKEN" \
-            -F "attachment=@ids_hyyp.zip"
+            -F "attachment=@ids_hyyp_local.zip"
           echo "Released $TAG (id $id)"

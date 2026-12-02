@@ -1,6 +1,6 @@
 {
-    "name": "IDS Hyyp (hawkMod)",
+    "name": "IDS Hyyp Local (MQTT)",
     "hacs": "1.6.0",
-    "homeassistant": "2023.4",
+    "homeassistant": "2024.1",
     "render_readme": true
 }

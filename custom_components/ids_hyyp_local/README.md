@@ -1,8 +1,8 @@
 # IDS Hyyp Local (MQTT) — `ids_hyyp_local`
 
 A **local** Home Assistant integration for IDS X-series panels, talking straight to
-the IP module over MQTT — no Trintel cloud polling, no 30s lag. It is separate from
-the cloud `ids_hyyp` integration; you can run either or both.
+the IP module over MQTT — no Trintel cloud polling, no lag. See the top-level
+[README](../../README.md) for full setup; this file is the developer reference.
 
 It speaks the module's own MQTT protocol (decoded in `docs/protocol-notes.md`):
 arm / arm-stay / disarm / bypass / unbypass, plus live zone and event state.
@@ -24,7 +24,7 @@ IDS module ──plaintext MQTT 1883──▶ your broker ◀── Home Assista
 |-------|---------|
 | MQTT broker host / port | your local broker (default port 1883) |
 | MQTT username / password | optional, if your broker requires auth |
-| Device ID | from the topic, e.g. `EAC001EC0D21476` (derived from the module's MAC) |
+| Device ID | from the topic, e.g. `EXAMPLE1234ABCD` (derived from the module's MAC) |
 | Panel code | your arm/disarm code — stored in the config entry, sent with each command |
 | Partition | which partition the alarm panel entity controls (usually 1) |
 | Number of zones | how many zone entities to create |

@@ -1,5 +1,6 @@
 # Mosquitto config for the IDS local setup.
-# Runs on the box your DNS override points mqtt.trintel.co.za at (e.g. 192.168.88.164).
+# Runs on the host your DNS override points mqtt.trintel.co.za at
+# (e.g. your Home Assistant box, if you run the Mosquitto add-on there).
 # The module connects here in plaintext MQTT 3.1; Home Assistant connects here too.
 #
 # Install (Ubuntu):   sudo apt-get install -y mosquitto mosquitto-clients
@@ -16,7 +17,7 @@ allow_anonymous true
 # --- Option B: require credentials (recommended) -------------------------
 # Comment out "allow_anonymous true" above, then:
 #   1. create the module's account (username is 00010000 + your device id):
-#        sudo mosquitto_passwd -c /etc/mosquitto/ids.passwd 00010000EAC001EC0D21476
+#        sudo mosquitto_passwd -c /etc/mosquitto/ids.passwd 00010000EXAMPLE1234ABCD
 #      (enter the module's cloud MQTT password when prompted)
 #   2. add a Home Assistant account:
 #        sudo mosquitto_passwd /etc/mosquitto/ids.passwd homeassistant

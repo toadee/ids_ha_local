@@ -22,7 +22,7 @@ jobs:
 
       - name: Validate JSON
         run: |
-          for f in hacs.json custom_components/ids_hyyp/manifest.json \
-                   custom_components/ids_hyyp/strings.json custom_components/ids_hyyp/translations/en.json; do
+          for f in hacs.json custom_components/ids_hyyp_local/manifest.json \
+                   custom_components/ids_hyyp_local/strings.json custom_components/ids_hyyp_local/translations/en.json; do
             python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" && echo "$f ok"
           done

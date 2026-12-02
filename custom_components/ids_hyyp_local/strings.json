@@ -9,7 +9,7 @@
           "port": "MQTT port",
           "username": "MQTT username (optional)",
           "password": "MQTT password (optional)",
-          "device_id": "Device ID (e.g. EAC001EC0D21476)",
+          "device_id": "Device ID (e.g. EXAMPLE1234ABCD)",
           "code": "Panel arm/disarm code",
           "partition": "Partition to control",
           "zone_count": "Number of zones to expose",
