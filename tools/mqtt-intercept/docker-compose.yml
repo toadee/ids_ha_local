@@ -1,0 +1,22 @@
+services:
+  mqtt-intercept:
+    build: .
+    container_name: mqtt-intercept
+    restart: unless-stopped
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./certs:/certs:ro
+      - ./logs:/logs
+    environment:
+      LISTEN_PORT: "8883"
+      # The real broker, addressed by IP so the container never resolves
+      # mqtt.trintel.co.za (which the LAN DNS override now points back here).
+      UPSTREAM_HOST: "105.28.123.126"
+      UPSTREAM_PORT: "8883"
+      UPSTREAM_SNI: "mqtt.trintel.co.za"
+      # Set to "1" to stop forwarding and act as a standalone endpoint.
+      NO_UPSTREAM: "0"
+      CERT: "/certs/server.crt"
+      KEY: "/certs/server.key"
+      LOGFILE: "/logs/mqtt.log"
