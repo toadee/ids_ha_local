@@ -27,6 +27,21 @@ so it never loops back through that override.
 
 ## Run
 
+You can run it **without Docker** (pure Python 3 stdlib, no pip installs) or with Docker.
+
+### Option A — no Docker (simplest)
+
+Needs `python3` and `openssl` on the box. Port 8883 is >1024, so no root needed.
+
+```bash
+./run-local.sh
+```
+
+This generates the cert on first run, then logs to `logs/mqtt.log` in the foreground.
+Ctrl-C to stop. Override any setting inline, e.g. `NO_UPSTREAM=1 ./run-local.sh`.
+
+### Option B — Docker
+
 1. **Generate the test cert** (mimics Trintel's leaf subject):
    ```bash
    ./gen-cert.sh
