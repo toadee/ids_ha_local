@@ -32,6 +32,9 @@ UPSTREAM_HOST = os.environ.get("UPSTREAM_HOST", "105.28.123.126")
 UPSTREAM_PORT = int(os.environ.get("UPSTREAM_PORT", "8883"))
 UPSTREAM_SNI  = os.environ.get("UPSTREAM_SNI", "mqtt.trintel.co.za")
 NO_UPSTREAM   = os.environ.get("NO_UPSTREAM", "0") == "1"
+# LOG_SECRETS=1 logs the full MQTT CONNECT password (needed once, to configure the
+# local broker / cloud bridge). Off by default - the password is otherwise masked.
+LOG_SECRETS   = os.environ.get("LOG_SECRETS", "0") == "1"
 CERT          = os.environ.get("CERT", "/certs/server.crt")
 KEY           = os.environ.get("KEY", "/certs/server.key")
 LOGFILE       = os.environ.get("LOGFILE", "/logs/mqtt.log")
@@ -109,7 +112,10 @@ def describe(direction, ptype, flags, body):
                 extra += f" user={un.decode(errors='replace')}"
             if cflags & 0x40:  # password
                 pw, i = _str(body, i)
-                extra += f" pass=<{len(pw)}B>"
+                if LOG_SECRETS:
+                    extra += f" pass={pw.decode(errors='replace')}"
+                else:
+                    extra += f" pass=<{len(pw)}B>"
             return head + extra
         if name == "PUBLISH":
             topic, i = _str(body, 0)
