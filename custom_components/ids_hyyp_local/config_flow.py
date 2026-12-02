@@ -89,7 +89,7 @@ class IdsLocalOptionsFlow(OptionsFlow):
     """Options: zone names, poll interval, proxy toggle + upstream."""
 
     def __init__(self, config_entry: ConfigEntry) -> None:
-        self.config_entry = config_entry
+        self._entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -108,7 +108,7 @@ class IdsLocalOptionsFlow(OptionsFlow):
             cleaned[CONF_ZONE_NAMES] = zone_names
             return self.async_create_entry(title="", data=cleaned)
 
-        opts = {**self.config_entry.data, **self.config_entry.options}
+        opts = {**self._entry.data, **self._entry.options}
         zone_count = opts.get(CONF_ZONE_COUNT, DEFAULT_ZONE_COUNT)
         zone_names: dict[str, str] = opts.get(CONF_ZONE_NAMES, {})
 
