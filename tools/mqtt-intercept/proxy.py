@@ -25,6 +25,9 @@ import sys
 import datetime
 
 LISTEN_PORT   = int(os.environ.get("LISTEN_PORT", "8883"))
+# LISTEN_TLS=0 listens in plaintext (for the module's plain-MQTT port 1883).
+# Upstream to the real broker is always TLS regardless.
+LISTEN_TLS    = os.environ.get("LISTEN_TLS", "1") == "1"
 UPSTREAM_HOST = os.environ.get("UPSTREAM_HOST", "105.28.123.126")
 UPSTREAM_PORT = int(os.environ.get("UPSTREAM_PORT", "8883"))
 UPSTREAM_SNI  = os.environ.get("UPSTREAM_SNI", "mqtt.trintel.co.za")
@@ -223,19 +226,22 @@ async def main():
     except Exception as e:
         print(f"(could not open {LOGFILE}: {e})", flush=True)
 
-    srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    # The module speaks TLS 1.2 and offers only TLS_RSA_WITH_AES_128_GCM_SHA256.
-    srv_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    srv_ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-    try:
-        srv_ctx.set_ciphers("AES128-GCM-SHA256:AES256-GCM-SHA384:@SECLEVEL=0")
-    except ssl.SSLError as e:
-        log(f"cipher set warning: {e}")
-    srv_ctx.load_cert_chain(CERT, KEY)
+    srv_ctx = None
+    if LISTEN_TLS:
+        srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        # The module speaks TLS 1.2 and offers only TLS_RSA_WITH_AES_128_GCM_SHA256.
+        srv_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        srv_ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            srv_ctx.set_ciphers("AES128-GCM-SHA256:AES256-GCM-SHA384:@SECLEVEL=0")
+        except ssl.SSLError as e:
+            log(f"cipher set warning: {e}")
+        srv_ctx.load_cert_chain(CERT, KEY)
 
     server = await asyncio.start_server(handle, "0.0.0.0", LISTEN_PORT, ssl=srv_ctx)
+    listen_kind = "TLS" if LISTEN_TLS else "PLAINTEXT"
     mode = "NO-UPSTREAM (offline endpoint)" if NO_UPSTREAM else f"forwarding to {UPSTREAM_HOST}:{UPSTREAM_PORT}"
-    log(f"listening on 0.0.0.0:{LISTEN_PORT} TLS, {mode}")
+    log(f"listening on 0.0.0.0:{LISTEN_PORT} {listen_kind}, {mode}")
     async with server:
         await server.serve_forever()
 
