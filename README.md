@@ -1,7 +1,7 @@
 # IDS Hyyp Local (MQTT) for Home Assistant
 
 [![hacs](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
-[![release](https://img.shields.io/github/v/release/toadee/hass_ids_hyyp)](https://github.com/toadee/hass_ids_hyyp/releases)
+[![release](https://img.shields.io/github/v/release/toadee/ids_ha_local)](https://github.com/toadee/ids_ha_local/releases)
 
 A **local** Home Assistant integration for **IDS X-series** alarm panels fitted with the
 Hyyp IP module. It talks straight to the module over MQTT on your own LAN — arm, disarm,
@@ -58,7 +58,7 @@ Once the module connects, it publishes under a topic like
 MQTT explorer. The MQTT **username** the module uses is `00010000` + that device ID.
 
 ### 4. Install the integration
-**HACS** → ⋮ → *Custom repositories* → add `https://github.com/toadee/hass_ids_hyyp`
+**HACS** → ⋮ → *Custom repositories* → add `https://github.com/toadee/ids_ha_local`
 (category: *Integration*) → install → restart Home Assistant.
 (Or copy `custom_components/ids_hyyp_local/` into your HA `config/custom_components/`.)
 

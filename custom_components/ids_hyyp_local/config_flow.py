@@ -113,6 +113,22 @@ class IdsLocalOptionsFlow(OptionsFlow):
         zone_names: dict[str, str] = opts.get(CONF_ZONE_NAMES, {})
 
         schema: dict[Any, Any] = {
+            # Broker connection (editable here so credentials can be fixed without
+            # removing and re-adding the integration).
+            vol.Required(
+                CONF_BROKER, default=opts.get(CONF_BROKER, "")
+            ): str,
+            vol.Required(
+                CONF_PORT, default=opts.get(CONF_PORT, DEFAULT_PORT)
+            ): cv.port,
+            vol.Optional(
+                CONF_USERNAME,
+                description={"suggested_value": opts.get(CONF_USERNAME, "")},
+            ): str,
+            vol.Optional(
+                CONF_PASSWORD,
+                description={"suggested_value": opts.get(CONF_PASSWORD, "")},
+            ): str,
             vol.Required(
                 CONF_POLL_INTERVAL,
                 default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),

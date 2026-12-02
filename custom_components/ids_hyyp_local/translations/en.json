@@ -27,6 +27,10 @@
         "title": "IDS Hyyp Local options",
         "description": "Name your zones and tune behaviour. Leave a zone name blank to keep the default.",
         "data": {
+          "broker": "MQTT broker host",
+          "port": "MQTT port",
+          "username": "MQTT username",
+          "password": "MQTT password",
           "poll_interval": "State refresh interval (seconds, 0 = events only)",
           "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)",
           "upstream_host": "Cloud broker host",
