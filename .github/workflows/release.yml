@@ -1,0 +1,43 @@
+# GitHub side of the release flow (used by HACS).
+# The repo is developed on Forgejo and push-mirrored here; when a tag like v1.10.0 arrives
+# through the mirror, this publishes the GitHub release HACS installs from.
+# It can also be run by hand from the Actions tab (it then releases the current manifest version).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Work out tag
+        id: tag
+        run: |
+          ver="v$(python3 -c "import json;print(json.load(open('custom_components/ids_hyyp/manifest.json'))['version'])")"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "$ver" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match manifest.json version $ver"; exit 1
+          fi
+          echo "tag=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Build zip
+        run: |
+          python3 -m compileall -q custom_components
+          cd custom_components/ids_hyyp && python3 -m zipfile -c ../../ids_hyyp.zip .
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ids_hyyp.zip
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.tag }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          generate_release_notes: true

@@ -1,0 +1,28 @@
+# Checks the integration on every push / PR so broken changes are caught before release.
+# Forgejo uses .forgejo/workflows and ignores .github/workflows (kept for the GitHub mirror / HACS).
+name: build
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Python is available
+        run: command -v python3 || (apt-get update && apt-get install -y python3)
+
+      - name: Byte-compile
+        run: python3 -m compileall -q custom_components
+
+      - name: Validate JSON
+        run: |
+          for f in hacs.json custom_components/ids_hyyp/manifest.json \
+                   custom_components/ids_hyyp/strings.json custom_components/ids_hyyp/translations/en.json; do
+            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" && echo "$f ok"
+          done

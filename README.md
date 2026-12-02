@@ -4,7 +4,7 @@ IDS Hyyp integration for Home Assistant
 
 ![Release](https://img.shields.io/github/v/release/toadee/hass_ids_hyyp?label=Main%20Release)
 ![Test Version](https://img.shields.io/github/v/release/toadee/hass_ids_hyyp?label=Test%20version&color=f48041&include_prereleases)
-![Validate](https://github.com/toadee/hass_ids_hyyp/actions/workflows/validate.yml/badge.svg)
+![HACS](https://github.com/toadee/hass_ids_hyyp/actions/workflows/HACS.yml/badge.svg)
 
 ![Installs](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=integration%20usage&suffix=%20installs&cacheSeconds=86400&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.ids_hyyp.total)
 
@@ -230,7 +230,7 @@ Support, updates, bugfixes, features, etc. will be limited, but I will help wher
 - Tolerate older config entries without stored FCM credentials.
 - Cosmetic: fixed the "Connect to IDS Hyypz" title typo and the trailing colon in the
   armed-status sensor name.
-- Added CI validation (byte-compile, hassfest, HACS) and HACS / manual install instructions.
+- Added CI (Forgejo build + release, GitHub HACS validation + release) and HACS / manual install instructions.
 
 
 **Version 1.9.0**

@@ -1,0 +1,44 @@
+# Push a tag like v1.10.0 (matching manifest.json "version") to publish a Forgejo release
+# with ids_hyyp.zip attached.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Python is available
+        run: command -v python3 || (apt-get update && apt-get install -y python3)
+
+      - name: Check tag matches manifest version
+        run: |
+          ver="v$(python3 -c "import json;print(json.load(open('custom_components/ids_hyyp/manifest.json'))['version'])")"
+          if [ "$ver" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match manifest.json version $ver"; exit 1
+          fi
+
+      - name: Build zip
+        run: |
+          python3 -m compileall -q custom_components
+          cd custom_components/ids_hyyp && python3 -m zipfile -c ../../ids_hyyp.zip .
+
+      - name: Create release and upload asset
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          id=$(curl -fsS -X POST "$API/releases" \
+            -H "Authorization: token $TOKEN" -H "Content-Type: application/json" \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"body\":\"Built by Forgejo Actions from $GITHUB_SHA\"}" \
+            | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+          curl -fsS -X POST "$API/releases/$id/assets?name=ids_hyyp.zip" \
+            -H "Authorization: token $TOKEN" \
+            -F "attachment=@ids_hyyp.zip"
+          echo "Released $TAG (id $id)"
