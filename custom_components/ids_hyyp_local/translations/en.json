@@ -30,7 +30,10 @@
           "poll_interval": "State refresh interval (seconds, 0 = events only)",
           "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)",
           "upstream_host": "Cloud broker host",
-          "upstream_port": "Cloud broker port"
+          "upstream_port": "Cloud broker port",
+          "upstream_username": "Cloud MQTT username (blank = auto from device ID)",
+          "upstream_password": "Cloud MQTT password (from the module's CONNECT)",
+          "upstream_clientid": "Cloud client ID (blank = device ID)"
         }
       }
     }

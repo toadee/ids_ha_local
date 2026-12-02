@@ -42,12 +42,23 @@ IDS module ──plaintext MQTT 1883──▶ your broker ◀── Home Assista
 - `binary_sensor` per zone — open/closed (from the zone bitfield).
 - `switch` per zone — bypass / unbypass.
 
+## Keeping the Hyyp app alive (cloud bridge)
+
+Turn on **Keep Hyyp app active**, then in the options set the **cloud MQTT password**
+(the `pass=` value from the module's plaintext `CONNECT`). The integration connects to
+Trintel as the module (MQTT 3.1, your module's client-id/username/password) and relays:
+cloud commands down to the local broker, and the module's responses/events up to the
+cloud — so the phone app keeps working while HA controls the panel locally.
+
+- Username defaults to `00010000<device_id>`; client-id defaults to `<device_id>`.
+- Leave the toggle off for a fully-local setup (nothing ever reaches Trintel).
+
 ## Status
 
 - ✅ Local control and state (arm/disarm/stay/bypass, zones, events).
-- 🚧 **Cloud bridge ("keep Hyyp app active") is not wired yet** — the toggle is stored
-  but the Trintel bridge still needs the module's captured MQTT credentials. Until then,
-  run fully local, or keep the standalone `tools/mqtt-intercept` proxy for the app.
+- ✅ Cloud bridge for the Hyyp app (needs the module's cloud MQTT password in options).
+- 🚧 Not yet hardware-tested against a live broker; event_num map has a couple of
+  unconfirmed codes (see docs/protocol-notes.md).
 
 ## Security note
 

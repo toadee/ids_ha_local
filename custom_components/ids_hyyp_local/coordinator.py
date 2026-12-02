@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import ssl
 from typing import Any
 
 import paho.mqtt.client as mqtt
@@ -15,18 +16,39 @@ from .const import (
     CONF_BROKER,
     CONF_CODE,
     CONF_DEVICE_ID,
+    CONF_ENABLE_PROXY,
     CONF_PARTITION,
     CONF_PASSWORD,
     CONF_PORT,
+    CONF_UPSTREAM_CLIENTID,
+    CONF_UPSTREAM_HOST,
+    CONF_UPSTREAM_PASSWORD,
+    CONF_UPSTREAM_PORT,
+    CONF_UPSTREAM_USERNAME,
     CONF_USERNAME,
     CONF_ZONE_COUNT,
     DEFAULT_PARTITION,
     DEFAULT_PORT,
+    DEFAULT_UPSTREAM_HOST,
+    DEFAULT_UPSTREAM_PORT,
     DEFAULT_ZONE_COUNT,
     SIGNAL_UPDATE,
+    UPSTREAM_USERNAME_PREFIX,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _make_client(client_id: str, protocol: int = mqtt.MQTTv311) -> mqtt.Client:
+    """Construct a paho Client that works on both paho-mqtt 1.x and 2.x."""
+    try:
+        return mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION1,  # paho 2.x
+            client_id=client_id,
+            protocol=protocol,
+        )
+    except AttributeError:
+        return mqtt.Client(client_id=client_id, protocol=protocol)  # paho 1.x
 
 # Armed-state strings (align with HA alarm_control_panel states)
 STATE_DISARMED = "disarmed"
@@ -58,12 +80,24 @@ class IdsLocalClient:
         self.zones_in_partitions: dict[str, list[int]] = {}
         self.zones_in_stayprofiles: dict[str, list[int]] = {}
 
-        self._client = mqtt.Client(client_id=f"ha-ids-{self.device_id}")
+        self._client = _make_client(f"ha-ids-{self.device_id}")
         if self.username:
             self._client.username_pw_set(self.username, self.password)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
         self._client.on_message = self._on_message
+
+        # Optional cloud bridge ("keep Hyyp app active").
+        self.enable_proxy: bool = bool(cfg.get(CONF_ENABLE_PROXY, False))
+        self.upstream_host: str = cfg.get(CONF_UPSTREAM_HOST, DEFAULT_UPSTREAM_HOST)
+        self.upstream_port: int = cfg.get(CONF_UPSTREAM_PORT, DEFAULT_UPSTREAM_PORT)
+        self.upstream_user: str = cfg.get(
+            CONF_UPSTREAM_USERNAME
+        ) or (UPSTREAM_USERNAME_PREFIX + self.device_id)
+        self.upstream_pass: str | None = cfg.get(CONF_UPSTREAM_PASSWORD) or None
+        self.upstream_clientid: str = cfg.get(CONF_UPSTREAM_CLIENTID) or self.device_id
+        self._bridge: mqtt.Client | None = None
+        self.bridge_connected = False
 
     # ----------------------------------------------------------- lifecycle
 
@@ -72,10 +106,65 @@ class IdsLocalClient:
             self._client.connect, self.broker, self.port, 60
         )
         self._client.loop_start()
+        if self.enable_proxy:
+            await self._async_start_bridge()
 
     async def async_stop(self) -> None:
         await self.hass.async_add_executor_job(self._client.loop_stop)
         await self.hass.async_add_executor_job(self._client.disconnect)
+        if self._bridge is not None:
+            await self.hass.async_add_executor_job(self._bridge.loop_stop)
+            await self.hass.async_add_executor_job(self._bridge.disconnect)
+
+    # ----------------------------------------------------------- cloud bridge
+
+    async def _async_start_bridge(self) -> None:
+        """Bridge local traffic to the Trintel cloud so the Hyyp app keeps working.
+
+        Connects to the cloud as the module (MQTT 3.1, module client-id/user/pass)
+        and relays: cloud commands (`/<`) down to the local broker, and module
+        responses/events (`/>`) up to the cloud.
+        """
+        if not self.upstream_pass:
+            _LOGGER.warning(
+                "ids_hyyp_local: proxy enabled but no upstream password set; "
+                "cloud bridge disabled"
+            )
+            return
+        bridge = _make_client(self.upstream_clientid, protocol=mqtt.MQTTv31)
+        bridge.username_pw_set(self.upstream_user, self.upstream_pass)
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        bridge.tls_set_context(ctx)
+        bridge.on_connect = self._bridge_on_connect
+        bridge.on_disconnect = self._bridge_on_disconnect
+        bridge.on_message = self._bridge_on_message
+        self._bridge = bridge
+        try:
+            await self.hass.async_add_executor_job(
+                bridge.connect, self.upstream_host, self.upstream_port, 60
+            )
+            bridge.loop_start()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.error("ids_hyyp_local: cloud bridge connect failed: %s", err)
+            self._bridge = None
+
+    def _bridge_on_connect(self, client, userdata, flags, rc) -> None:
+        self.bridge_connected = rc == 0
+        if rc == 0:
+            # Cloud -> module commands arrive on the "<" topic.
+            client.subscribe(proto.base_topic(self.device_id) + "/<#")
+            _LOGGER.info("ids_hyyp_local: cloud bridge up (Hyyp app active)")
+        else:
+            _LOGGER.error("ids_hyyp_local: cloud bridge rejected rc=%s", rc)
+
+    def _bridge_on_disconnect(self, client, userdata, rc) -> None:
+        self.bridge_connected = False
+
+    def _bridge_on_message(self, client, userdata, msg) -> None:
+        # A command from the cloud/app: hand it to the module via the local broker.
+        self._client.publish(msg.topic, msg.payload, qos=msg.qos)
 
     # ----------------------------------------------------------- mqtt callbacks
     # These run on paho's network thread; bounce state updates onto the HA loop.
@@ -97,6 +186,10 @@ class IdsLocalClient:
         self._dispatch()
 
     def _on_message(self, client, userdata, msg) -> None:
+        # If bridging, forward every module->cloud message up to Trintel so the
+        # Hyyp app sees the same responses/events.
+        if self._bridge is not None and self.bridge_connected:
+            self._bridge.publish(msg.topic, msg.payload, qos=msg.qos)
         parsed = proto.parse_message(msg.payload)
         kind = parsed.get("kind")
         if kind == "response":

@@ -23,8 +23,12 @@ CONF_PARTITION = "partition"            # partition the alarm panel controls
 CONF_UPSTREAM_HOST = "upstream_host"
 CONF_UPSTREAM_PORT = "upstream_port"
 CONF_UPSTREAM_SNI = "upstream_sni"
+CONF_UPSTREAM_USERNAME = "upstream_username"   # default: "00010000" + device_id
+CONF_UPSTREAM_PASSWORD = "upstream_password"   # the module's cloud MQTT password
+CONF_UPSTREAM_CLIENTID = "upstream_clientid"   # default: device_id
 DEFAULT_UPSTREAM_HOST = "mqtt.trintel.co.za"
 DEFAULT_UPSTREAM_PORT = 8883
+UPSTREAM_USERNAME_PREFIX = "00010000"
 
 # Defaults
 DEFAULT_PORT = 1883

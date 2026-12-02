@@ -22,8 +22,11 @@ from .const import (
     CONF_PASSWORD,
     CONF_POLL_INTERVAL,
     CONF_PORT,
+    CONF_UPSTREAM_CLIENTID,
     CONF_UPSTREAM_HOST,
+    CONF_UPSTREAM_PASSWORD,
     CONF_UPSTREAM_PORT,
+    CONF_UPSTREAM_USERNAME,
     CONF_USERNAME,
     CONF_ZONE_COUNT,
     CONF_ZONE_NAMES,
@@ -126,6 +129,24 @@ class IdsLocalOptionsFlow(OptionsFlow):
                 CONF_UPSTREAM_PORT,
                 default=opts.get(CONF_UPSTREAM_PORT, DEFAULT_UPSTREAM_PORT),
             ): cv.port,
+            vol.Optional(
+                CONF_UPSTREAM_USERNAME,
+                description={
+                    "suggested_value": opts.get(CONF_UPSTREAM_USERNAME, "")
+                },
+            ): str,
+            vol.Optional(
+                CONF_UPSTREAM_PASSWORD,
+                description={
+                    "suggested_value": opts.get(CONF_UPSTREAM_PASSWORD, "")
+                },
+            ): str,
+            vol.Optional(
+                CONF_UPSTREAM_CLIENTID,
+                description={
+                    "suggested_value": opts.get(CONF_UPSTREAM_CLIENTID, "")
+                },
+            ): str,
         }
         # One text field per zone for a friendly name.
         for zone in range(1, zone_count + 1):
