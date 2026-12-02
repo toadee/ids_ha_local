@@ -1,5 +1,70 @@
 # IDS IP module: protocol reverse-engineering notes
 
+## DECODED APPLICATION PROTOCOL (2026-12-02, via local plaintext intercept)
+
+The module normally uses MQTT over TLS 1.2 to the Trintel broker (mqtt.trintel.co.za,
+port 8883). When its DNS is redirected to a local box, it tries TLS 8883, that does not
+stick, and it **falls back to plaintext MQTT on port 1883**. The `tools/mqtt-intercept/`
+proxy listens plaintext on 1883 and forwards upstream to the real broker over TLS, so the
+alarm keeps working while every message is readable. This exposed the full app protocol.
+
+### Topics
+Base: `00010000/<DEVICE_ID>/xseries01/` where DEVICE_ID is derived from the MAC
+(e.g. `EAC001EC0D21476` for MAC 00:1e:c0:d2:14:76).
+- `.../xseries01/<`  — commands, cloud -> module (QoS 0)
+- `.../xseries01/>/<correlation>` — responses, module -> cloud (QoS 1)
+- `.../xseries01/>`  — unsolicited events, module -> cloud (QoS 1)
+
+Request/response are correlated by a token of the form
+`>cytrus>aws00N:<ms>:<uuid>>:<ms>` (aws00N = Trintel backend node, round-robined).
+
+### Command envelope (cloud -> module)
+`{"c":[<unixtime>, "<correlation>", [<verb>, <code>, <args...>]]}`
+
+| Verb       | Args after code        | Meaning                              |
+|------------|------------------------|--------------------------------------|
+| `arm`      | partition              | arm AWAY on that partition           |
+| `stay`     | partition, stayProfile | arm STAY on partition, profile N     |
+| `disarm`   | partition              | disarm that partition                |
+| `bypass`   | zone                   | bypass a zone (zone number, 1-based) |
+| `unbypass` | zone                   | clear bypass on a zone               |
+| `rep`      | "state"/"settings", key| report request (state/settings)      |
+
+`<code>` is the user arm/disarm PIN, sent in every command (redacted here). Partitions
+and zones are 1-based. Confirmed: zone 2 = "Slider".
+
+### Response envelope (module -> cloud)
+`{"x":[<unixtime>, <code>, <data>]}` where code 0 = OK; data shape depends on the request:
+- `rep state zones`  -> `[v0..v63]`, a 64-element per-zone **bitfield**:
+  bit0 (1) = open/violated, bit2 (4) = bypassed. (e.g. 5 = open + bypassed.)
+- `rep settings zones_in_partitions` -> `{ "<partition>": [8-byte bitmap], ... }`
+- `rep settings zones_in_stayprofiles` -> `{ "<profile>": [8-byte bitmap], ... }`
+
+### Event envelope (module -> cloud, unsolicited)
+`{"e":[<ts>, [[<event_ts>, 2000, {"event_num":N, "partition":P, "data":D}]]]}`
+
+event_num mapping (from correlating commands to the events they produced):
+| event_num | meaning                        | notes                         |
+|-----------|--------------------------------|-------------------------------|
+| 65        | zone bypassed                  | data = zone number            |
+| 87        | zone unbypassed                | data = zone number            |
+| 2         | disarmed                       |                               |
+| 1         | armed stay                     | tentative                     |
+| 7 (+0)    | armed away (0 = exit delay?)   | tentative                     |
+| 54        | disarm from stay?              | unconfirmed, needs more data  |
+
+### Notes for a local integration
+- Run a local MQTT broker (plaintext 1883); HA publishes `["arm",code,partition]` etc. to
+  the `/<` topic and reads zone state + events off `/>`. No cloud, no polling lag.
+- Correlation token format may not need to be exact when we originate commands; to test.
+- MQTT CONNECT (username/clientid) is visible in the plaintext log; capture it for the broker.
+
+### Security note (vendor flaw)
+The module silently downgrades from TLS to plaintext MQTT when its TLS session does not
+succeed, sending arm/disarm PINs in cleartext. A DNS-hijack / MITM attacker in a forwarding
+position could harvest codes and inject commands (disarm, suppress events). Worth a
+responsible disclosure to Trintel (fix: refuse plaintext, pin the CA).
+
 ## Device
 - IP module: 192.168.88.10, MAC 00:1e:c0:d2:14:76 (Microchip Technology). DHCP lease with no hostname.
 - No listening TCP ports; a full 1-65535 scan found none open. It only connects outbound.
@@ -27,6 +92,20 @@ The capture started mid-session, so it has no TCP or TLS handshake.
 - At 13:50:20 the module sent one unsolicited publish (97 bytes) with no cloud request before it.
   It is probably a spontaneous event, such as a zone change from the open door.
 - No MQTT PINGREQ was seen in 2.5 minutes, so the keep-alive is longer than that or the polls reset it.
+
+## Capture 2: `igc1.pcap` (cable pulled for about 30 s, then reconnected)
+- **No new handshake.** The same TCP connection (module port 49153 to :8883) simply carried on.
+  The link was down for about 30 s, which isn't long enough for either end to drop the session.
+- While the cable was out, the cloud resent its 436-byte poll with exponential backoff
+  (0.5, 0.9, 1.8, 3.7, 7.2 and 14.3 s). The module ACKed it once it was back on the network.
+- Afterwards the normal poll cycle (227/209/229/210 bytes in, 376/190/294/302 bytes out) continued,
+  with a 33-byte record after each module publish. 33 = 5-byte TLS header + 8 + 4 + 16, which is
+  an MQTT PUBACK and confirms QoS 1 over TLS 1.2 AES-GCM.
+- The capture has no DHCP, DNS or ARP packets, so it was probably filtered to port 8883.
+- To capture the handshake, the TCP session has to break:
+  - power-cycle the module or panel, or
+  - kill the module's firewall state in OPNsense (Firewall → Diagnostics → States, filter on 192.168.88.10),
+  - and filter the capture on `host 192.168.88.10` only, with no port filter.
 
 ## Open questions, which need a capture of the connection being set up
 1. Does the module look up a hostname (DNS), or is the IP hard-coded? Does it send SNI?
