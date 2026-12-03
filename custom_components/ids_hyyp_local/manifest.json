@@ -4,6 +4,9 @@
   "after_dependencies": [
     "diagnostics"
   ],
+  "categories": [
+    "security_safety.alarm_systems"
+  ],
   "codeowners": [
     "@toadee"
   ],
