@@ -23,6 +23,7 @@ from .const import (
     DATA_CLIENT,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    PANEL_URL_PATH,
 )
 from .coordinator import IdsLocalClient
 from .websocket import async_register_websocket
@@ -113,6 +114,21 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         add_extra_js_url(hass, f"{CARD_URL}?v={version}")
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("ids_hyyp_local: could not auto-load the card: %s", err)
+    # Admin-only sidebar panel: the card full-page, including its Debug tab.
+    try:
+        from homeassistant.components import panel_custom
+
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL_PATH,
+            webcomponent_name="ids-hyyp-panel",
+            sidebar_title="IDS Alarm",
+            sidebar_icon="mdi:shield-home",
+            module_url=f"{CARD_URL}?v={version}",
+            require_admin=True,
+        )
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("ids_hyyp_local: could not register the sidebar panel: %s", err)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

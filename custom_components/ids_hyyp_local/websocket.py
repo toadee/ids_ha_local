@@ -75,7 +75,7 @@ def ws_subscribe(hass, connection, msg) -> None:
     _send()
 
 
-_ACTIONS = ("arm_away", "arm_stay", "disarm", "bypass", "unbypass", "profile", "refresh")
+_ACTIONS = ("arm_away", "arm_stay", "disarm", "bypass", "unbypass", "profile", "refresh", "seed")
 
 
 @websocket_api.websocket_command(
@@ -111,6 +111,11 @@ async def ws_command(hass, connection, msg) -> None:
             await client.async_run_profile(msg.get("profile", ""))
         elif action == "refresh":
             client.request_full_state()
+        elif action == "seed":
+            if not connection.user.is_admin:
+                connection.send_error(msg["id"], "unauthorized", "Admin only")
+                return
+            await client.async_seed_module_session()
     except ValueError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return

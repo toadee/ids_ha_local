@@ -7,7 +7,7 @@
  *   title: <optional>
  *   debug: true|false   # show the Debug tab (admins only; default true)
  */
-const CARD_VERSION = "0.2.3";
+const CARD_VERSION = "0.2.4";
 
 const STATE_META = {
   disarmed: { label: "Disarmed", icon: "mdi:shield-off-outline", color: "var(--ids-green)" },
@@ -72,6 +72,10 @@ class IdsHyypCard extends HTMLElement {
 
   setConfig(config) {
     this._config = { debug: true, ...(config || {}) };
+    if (this._config.default_tab && !this._tabSet) {
+      this._tab = this._config.default_tab;
+      this._tabSet = true;
+    }
     this._render();
   }
 
@@ -125,7 +129,8 @@ class IdsHyypCard extends HTMLElement {
   }
 
   async _subscribeDebug() {
-    if (!this._hass || this._unsubDebug || !this._debugAllowed) return;
+    if (!this._hass || this._unsubDebug || this._debugSubscribing || !this._debugAllowed) return;
+    this._debugSubscribing = true;
     try {
       this._unsubDebug = await this._hass.connection.subscribeMessage(
         (msg) => {
@@ -138,6 +143,8 @@ class IdsHyypCard extends HTMLElement {
       );
     } catch (err) {
       this._log.push({ t: Date.now() / 1000, dir: "sys", topic: null, payload: `debug stream failed: ${err?.message}` });
+    } finally {
+      this._debugSubscribing = false;
     }
   }
 
@@ -205,7 +212,8 @@ class IdsHyypCard extends HTMLElement {
       ["events", "Events", "mdi:history"],
     ];
     if (this._debugAllowed) tabs.push(["debug", "Debug", "mdi:bug-outline"]);
-    if (!tabs.some(([k]) => k === this._tab)) this._tab = "panel";
+    if (!tabs.some(([k]) => k === this._tab)) this._tab = this._hass ? "panel" : this._tab;
+    if (this._tab === "debug" && this._hass) this._subscribeDebug();
 
     let body;
     if (this._error) body = `<div class="empty">${esc(this._error)}</div>`;
@@ -361,6 +369,7 @@ class IdsHyypCard extends HTMLElement {
           "Cloud bridge",
           s.bridge?.enabled ? `${yes(s.bridge.connected)} <span class="muted">${esc(s.bridge.status)} · ${esc(s.bridge.host)}${s.bridge.ip && s.bridge.ip !== s.bridge.host ? " → " + esc(s.bridge.ip) : ""}</span>` : `<span class="muted">disabled</span>`
         )}
+        ${row("Module session seed", `<span class="muted">${esc(s.seed_status || "")}</span>`)}
         ${s.bridge?.enabled ? row("Bridge up / down", `${s.stats?.bridge_up ?? 0} / ${s.stats?.bridge_down ?? 0}`) : ""}`;
   }
 
@@ -371,6 +380,7 @@ class IdsHyypCard extends HTMLElement {
         <input id="pkey" placeholder="key, e.g. zones, site" value="${esc(this._probeKey || "")}" />
         <button class="small-btn" data-probe>Send rep</button>
         <button class="small-btn" data-cmd="refresh">Refresh all</button>
+        <button class="small-btn" data-cmd="seed" title="Re-create the module's command subscription on your broker (briefly reconnects the module)">Seed session</button>
       </div>
       <div class="logbar">
         <select id="lfilter">
@@ -525,6 +535,47 @@ const STYLE = `
   .ll.dmod .ld { color:var(--ids-green); } .ll.dha .ld { color:var(--primary-color); }
   .ll.dcloud .ld { color:var(--ids-amber); } .ll.dsys .ld { color:var(--ids-muted); }
 `;
+
+/* Sidebar panel ("IDS Alarm"): the card full-page, admin only. */
+class IdsHyypPanel extends HTMLElement {
+  set hass(hass) {
+    this._hass = hass;
+    this._ensure();
+    this._card.hass = hass;
+    if (this._menu) this._menu.hass = hass;
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._menu) this._menu.narrow = narrow;
+  }
+
+  set panel(panel) {
+    this._panel = panel;
+  }
+
+  _ensure() {
+    if (this._card) return;
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { display:block; height:100%; background:var(--primary-background-color); overflow:auto; }
+        .bar { display:flex; align-items:center; gap:8px; height:56px; padding:0 12px; background:var(--app-header-background-color, var(--primary-color)); color:var(--app-header-text-color, #fff); font-size:20px; }
+        .wrap { max-width:760px; margin:16px auto; padding:0 12px 24px; }
+      </style>
+      <div class="bar"><span id="menu"></span><span>IDS Alarm</span></div>
+      <div class="wrap"></div>`;
+    this._menu = document.createElement("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    root.getElementById("menu").appendChild(this._menu);
+    this._card = document.createElement("ids-hyyp-card");
+    this._card.setConfig({ title: "Alarm", debug: true, ...(this._panel?.config || {}) });
+    root.querySelector(".wrap").appendChild(this._card);
+  }
+}
+
+if (!customElements.get("ids-hyyp-panel")) customElements.define("ids-hyyp-panel", IdsHyypPanel);
 
 if (!customElements.get("ids-hyyp-card")) {
   customElements.define("ids-hyyp-card", IdsHyypCard);

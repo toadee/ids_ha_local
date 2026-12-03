@@ -133,6 +133,14 @@ frontend cache).
 
 ## Debugging
 
+- An admin-only **IDS Alarm** sidebar panel opens the card full-page.
+- Turning on **debug logging** for the integration writes every MQTT message to the Home
+  Assistant log, with codes masked.
+- **Module never answers?** The module doesn't subscribe to its command topic; it relies
+  on a persistent broker session. If it stays silent ~25 s after start, the integration
+  seeds that session on your broker (it briefly connects as the module's client ID). The
+  module gets bumped once, reconnects, and starts hearing commands. There's also a
+  *Seed module session* button and a button in the Debug tab.
 - The card's **Debug** tab (admins only) shows connection and bridge status, a live
   log of all MQTT traffic (panel codes masked as `****`), and a box to send a raw
   `rep state|settings <key>` request to probe the module.

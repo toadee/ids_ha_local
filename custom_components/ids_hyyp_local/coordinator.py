@@ -6,6 +6,7 @@ import ipaddress
 import logging
 import socket
 import ssl
+import threading
 import time
 from collections import deque
 from typing import Any, Callable
@@ -55,6 +56,7 @@ STATE_ARMED_AWAY = "armed_away"
 STATE_ARMED_HOME = "armed_home"
 
 LOG_SIZE = 300
+SEED_AFTER_SILENCE = 25  # seconds without any module reply before seeding
 EVENT_HISTORY = 30
 BYPASS_SPACING = 0.4  # seconds between commands when running a profile
 
@@ -199,6 +201,9 @@ class IdsLocalClient:
         self.bridge_connected = False
         self.upstream_ip: str | None = None
         self.bridge_status: str = "disabled" if not self.enable_proxy else "starting"
+        self.seed_status: str = "not needed yet"
+        self._auto_seeded = False
+        self._silence_timer: asyncio.TimerHandle | None = None
 
     # ----------------------------------------------------------- lifecycle
 
@@ -210,8 +215,75 @@ class IdsLocalClient:
         self._client.loop_start()
         if self.enable_proxy:
             await self._async_start_bridge()
+        # If the module stays silent after our first poll, its broker session has
+        # no command subscription: seed one (once per start).
+        self._silence_timer = self.hass.loop.call_later(
+            SEED_AFTER_SILENCE, self._check_silence
+        )
+
+    @callback
+    def _check_silence(self) -> None:
+        self._silence_timer = None
+        if self.last_seen is None and self.connected and not self._auto_seeded:
+            self._auto_seeded = True
+            self._log("sys", None, "module silent since start; seeding its broker session")
+            self.hass.async_create_task(self.async_seed_module_session())
+
+    async def async_seed_module_session(self) -> None:
+        """Give the module's broker session a subscription to its command topic.
+
+        The module never sends SUBSCRIBE: it connects with a persistent session
+        (clean-session off) and relies on the broker remembering the subscription.
+        A fresh local broker has no such session, so commands never reach it. We
+        connect briefly as the module's client ID with a persistent session,
+        subscribe, and disconnect. The broker keeps the session; the module (kicked
+        off by the same-ID login) reconnects and inherits it.
+        """
+        result = await self.hass.async_add_executor_job(self._seed_blocking)
+        self.seed_status = result
+        self._log("sys", None, f"session seed: {result}")
+        self._dispatch()
+        # Re-poll once the module has had time to reconnect.
+        self.hass.loop.call_later(15, self.request_full_state)
+
+    def _seed_blocking(self) -> str:
+        done = threading.Event()
+        outcome: dict[str, Any] = {}
+        seeder = _make_client(self.device_id, protocol=mqtt.MQTTv31, clean_session=False)
+        if self.username:
+            seeder.username_pw_set(self.username, self.password)
+
+        def _on_connect(client, userdata, flags, rc) -> None:
+            outcome["rc"] = rc
+            if rc == 0:
+                client.subscribe(proto.command_sub(self.device_id), qos=1)
+            else:
+                done.set()
+
+        def _on_subscribe(client, userdata, mid, granted_qos) -> None:
+            outcome["granted"] = list(granted_qos)
+            done.set()
+
+        seeder.on_connect = _on_connect
+        seeder.on_subscribe = _on_subscribe
+        try:
+            seeder.connect(self.broker, self.port, 30)
+        except OSError as err:
+            return f"failed to connect: {err}"
+        seeder.loop_start()
+        done.wait(10)
+        seeder.disconnect()
+        seeder.loop_stop()
+        rc = outcome.get("rc")
+        if rc is None:
+            return "no answer from broker"
+        if rc != 0:
+            return f"broker refused rc={rc} ({mqtt.connack_string(rc)})"
+        return f"subscribed {proto.command_sub(self.device_id)} granted {outcome.get('granted')}"
 
     async def async_stop(self) -> None:
+        if self._silence_timer is not None:
+            self._silence_timer.cancel()
         await self.hass.async_add_executor_job(self._client.loop_stop)
         await self.hass.async_add_executor_job(self._client.disconnect)
         if self._bridge is not None:
@@ -233,6 +305,7 @@ class IdsLocalClient:
             payload = payload.decode(errors="replace")
         text = proto.redact(str(payload), self.code, self.upstream_pass or "")
         entry = {"t": time.time(), "dir": direction, "topic": topic, "payload": text}
+        _LOGGER.debug("[%s] %s %s", direction, topic or "", text)
         self.hass.loop.call_soon_threadsafe(self._append_log, entry)
 
     @callback
@@ -289,7 +362,9 @@ class IdsLocalClient:
             self.upstream_clientid, protocol=mqtt.MQTTv31, clean_session=False
         )
         bridge.username_pw_set(self.upstream_user, self.upstream_pass)
-        ctx = ssl.create_default_context()
+        # Plain SSLContext: no CA loading (that blocks the event loop), and the
+        # cloud's certificate isn't verified anyway, matching the module.
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         bridge.tls_set_context(ctx)
@@ -615,4 +690,5 @@ class IdsLocalClient:
             "site_state": self.site_state,
             "zones_in_partitions": {str(k): v for k, v in self.zones_in_partitions.items()},
             "stats": dict(self.stats),
+            "seed_status": self.seed_status,
         }

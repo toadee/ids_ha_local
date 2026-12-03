@@ -59,3 +59,4 @@ SIGNAL_UPDATE = "ids_hyyp_local_update_{}"
 # Frontend card
 CARD_URL = "/ids_hyyp_local/ids-hyyp-card.js"
 CARD_FILENAME = "ids-hyyp-card.js"
+PANEL_URL_PATH = "ids-hyyp"

@@ -14,6 +14,7 @@
   "dependencies": [
     "frontend",
     "http",
+    "panel_custom",
     "websocket_api"
   ],
   "documentation": "https://github.com/toadee/ids_ha_local",
@@ -26,5 +27,5 @@
   "requirements": [
     "paho-mqtt>=1.6.1"
   ],
-  "version": "0.2.3"
+  "version": "0.2.4"
 }
