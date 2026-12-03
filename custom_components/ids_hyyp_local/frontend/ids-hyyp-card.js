@@ -7,7 +7,7 @@
  *   title: <optional>
  *   debug: true|false   # show the Debug tab (admins only; default true)
  */
-const CARD_VERSION = "0.2.4";
+const CARD_VERSION = "0.2.5";
 
 const STATE_META = {
   disarmed: { label: "Disarmed", icon: "mdi:shield-off-outline", color: "var(--ids-green)" },

@@ -58,10 +58,25 @@ Add a **DNS host override** on your router/firewall for `mqtt.trintel.co.za` onl
 the module resolves it to your broker's IP (e.g. your Home Assistant box). The module then connects to
 your broker on its next reconnect (power-cycle it, or drop its connection, to force one).
 
-### 3. Find your device ID
-Once the module connects, it publishes under a topic like
-`00010000/<DEVICE_ID>/xseries01/...`. Read `<DEVICE_ID>` from your broker's logs or an
-MQTT explorer. The MQTT **username** the module uses is `00010000` + that device ID.
+### 3. Find your device ID and let the module log in
+The module logs in to the broker with its own credentials. Its **client ID** is the
+device ID, its **username** is `00010000` + the device ID, and its **password** is the
+module's cloud MQTT password. Your broker's log shows the device ID when the module first
+tries to connect (e.g. `Client <DEVICE_ID> ... disconnected: not authorised`).
+
+Add the module as a broker user. In the Mosquitto add-on's configuration:
+
+```yaml
+logins:
+  - username: ha_ids                 # Home Assistant's own login for this integration
+    password: "<your password>"
+  - username: "00010000<DEVICE_ID>"  # the module
+    password: "<module cloud MQTT password>"
+```
+
+Quote the module's password because it can contain `+` and `/`. Restart the add-on
+afterwards. Until the module can log in, nothing reaches it and the integration shows
+*Module online: off*.
 
 ### 4. Install the integration
 **HACS** → ⋮ → *Custom repositories* → add `https://github.com/toadee/ids_ha_local`

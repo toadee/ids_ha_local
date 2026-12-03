@@ -250,8 +250,16 @@ class IdsLocalClient:
         done = threading.Event()
         outcome: dict[str, Any] = {}
         seeder = _make_client(self.device_id, protocol=mqtt.MQTTv31, clean_session=False)
-        if self.username:
+        # Log in as the module itself when we know its credentials, so the broker
+        # sees the same user owning the session the module will resume.
+        if self.upstream_pass:
+            seeder.username_pw_set(self.upstream_user, self.upstream_pass)
+            who = self.upstream_user
+        elif self.username:
             seeder.username_pw_set(self.username, self.password)
+            who = self.username
+        else:
+            who = "anonymous"
 
         def _on_connect(client, userdata, flags, rc) -> None:
             outcome["rc"] = rc
@@ -278,8 +286,14 @@ class IdsLocalClient:
         if rc is None:
             return "no answer from broker"
         if rc != 0:
-            return f"broker refused rc={rc} ({mqtt.connack_string(rc)})"
-        return f"subscribed {proto.command_sub(self.device_id)} granted {outcome.get('granted')}"
+            return (
+                f"broker refused user '{who}' rc={rc} ({mqtt.connack_string(rc)}) - "
+                "add the module's username/password to your broker's logins"
+            )
+        return (
+            f"as '{who}': subscribed {proto.command_sub(self.device_id)} "
+            f"granted {outcome.get('granted')}"
+        )
 
     async def async_stop(self) -> None:
         if self._silence_timer is not None:
