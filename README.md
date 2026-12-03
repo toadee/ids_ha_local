@@ -42,42 +42,158 @@ never contacted; with it on, the integration relays to Trintel so the app keeps 
 ## Requirements
 
 - An IDS X-series panel with the Hyyp IP module.
-- A **Mosquitto 2.x** broker on your LAN that you can configure per listener (e.g. the
-  official `eclipse-mosquitto:2` Docker image). The Home Assistant Mosquitto add-on
-  **won't work** for the module: see step 3.
+- A **separate Mosquitto 2.x broker** on your LAN (Docker, Unraid, a Pi, any Linux box).
+  The Home Assistant Mosquitto add-on **can't be used for the module**; see below.
 - The ability to add a local DNS override on your router/firewall.
-- Your panel **arm/disarm code**, and your module's **device ID** (see below).
+- Your panel **arm/disarm code**.
+
+### Why not the Home Assistant Mosquitto add-on?
+
+The module logs in with a fixed username (`00010000` + its device ID) but a **password
+that changes on every connection**. Any broker that checks passwords refuses it
+(`not authorised`), and the add-on always checks them. It can't be told to skip the
+check for one client, and the module only ever dials port **1883**.
+
+So the module needs a broker where port 1883 **doesn't check passwords**, locked down
+instead with an access list (ACL): a client on 1883 can only touch topics if it uses the
+module's username, and then only the module's own topics. Home Assistant uses a second
+port, **1884**, with a normal login. That takes Mosquitto's per-listener settings, which
+the add-on doesn't expose.
+
+Your existing add-on can stay as it is for everything else. This integration makes its
+own connection to the new broker and doesn't use Home Assistant's MQTT integration.
 
 ## Setup
 
-### 1. Run a broker
-Run Mosquitto 2.x on a LAN host with
-[`tools/mosquitto/mosquitto.conf.example`](tools/mosquitto/mosquitto.conf.example) and
-[`tools/mosquitto/module.acl.example`](tools/mosquitto/module.acl.example). It uses two
-ports: **1883** for the module (the only port it dials) and **1884** for Home Assistant.
+### 1. Set up the MQTT broker
 
-### 2. Point the module at your broker
-Add a **DNS host override** on your router/firewall for `mqtt.trintel.co.za` only, so
-the module resolves it to your broker's IP (e.g. your Home Assistant box). The module then connects to
-your broker on its next reconnect (power-cycle it, or drop its connection, to force one).
+Pick **one** of the options below. Each produces the same result:
 
-### 3. Find your device ID and let the module log in
-The module's **client ID** is its device ID and its **username** is `00010000` + the
-device ID. Its **password changes on every connection**, so a broker that checks
-passwords will always refuse it (`not authorised`), however you set up the login.
-That's why port 1883 in the example config doesn't check passwords; instead, the ACL
-only lets the module's username touch the module's own topics.
+| Port | Who uses it | Login |
+|------|-------------|-------|
+| 1883 | the alarm module only | none checked; ACL limits it to its own topics |
+| 1884 | Home Assistant (and anything else) | username + password |
 
-Your broker's log shows the device ID when the module connects
-(`New client connected from <module IP> as <DEVICE_ID> (p3, c1, k60, u'00010000<DEVICE_ID>')`).
-Put it in `module.acl`, then add a login for Home Assistant on port 1884:
+You'll need the module's **device ID** for the ACL. If you don't know it yet, use
+`<DEVICE_ID>` for now; step 3 shows how to read it from the broker log, then you fill
+it in and restart the broker.
+
+#### Option A: Docker (any Linux host)
 
 ```bash
-mosquitto_passwd -b /mosquitto/config/passwordfile ha_ids '<password>'
+mkdir -p ~/mosquitto/config ~/mosquitto/data
+cd ~/mosquitto
+curl -fsSLo config/mosquitto.conf https://raw.githubusercontent.com/toadee/ids_ha_local/main/tools/mosquitto/mosquitto.conf.example
+curl -fsSLo config/module.acl https://raw.githubusercontent.com/toadee/ids_ha_local/main/tools/mosquitto/module.acl.example
+touch config/passwordfile
 ```
 
-Restart Mosquitto afterwards. Once connected, the module subscribes to
-`00010000/<DEVICE_ID>/+/</+` and publishes status on `00010000/<DEVICE_ID>/0/>`.
+Edit `config/module.acl` and replace both `<DEVICE_ID>`s with your device ID. Then hand
+the files to the container's `mosquitto` user (ID 1883) and start it:
+
+```bash
+sudo chown -R 1883:1883 ~/mosquitto
+sudo chmod 0700 ~/mosquitto/config/module.acl ~/mosquitto/config/passwordfile
+docker run -d --name mosquitto-ids --restart unless-stopped \
+  -p 1883:1883 -p 1884:1884 \
+  -v ~/mosquitto/config:/mosquitto/config \
+  -v ~/mosquitto/data:/mosquitto/data \
+  eclipse-mosquitto:2
+```
+
+Add Home Assistant's login, then restart so Mosquitto reads it:
+
+```bash
+docker exec mosquitto-ids mosquitto_passwd -b /mosquitto/config/passwordfile ha_ids 'choose-a-password'
+docker restart mosquitto-ids
+```
+
+#### Option B: Unraid
+
+Same as Docker, from the Unraid terminal (`>_`), with the files in appdata:
+
+```bash
+mkdir -p /mnt/user/appdata/mosquitto-ids/config /mnt/user/appdata/mosquitto-ids/data
+cd /mnt/user/appdata/mosquitto-ids
+curl -fsSLo config/mosquitto.conf https://raw.githubusercontent.com/toadee/ids_ha_local/main/tools/mosquitto/mosquitto.conf.example
+curl -fsSLo config/module.acl https://raw.githubusercontent.com/toadee/ids_ha_local/main/tools/mosquitto/module.acl.example
+touch config/passwordfile
+```
+
+Fill in your device ID in `config/module.acl`, then:
+
+```bash
+chown -R 1883:1883 /mnt/user/appdata/mosquitto-ids
+chmod 0700 config/module.acl config/passwordfile
+docker run -d --name mosquitto-ids --restart unless-stopped -p 1883:1883 -p 1884:1884 -v /mnt/user/appdata/mosquitto-ids/config:/mosquitto/config -v /mnt/user/appdata/mosquitto-ids/data:/mosquitto/data eclipse-mosquitto:2
+docker exec mosquitto-ids mosquitto_passwd -b /mosquitto/config/passwordfile ha_ids 'choose-a-password'
+docker restart mosquitto-ids
+```
+
+> If another container (e.g. an older Mosquitto from Community Applications) already uses
+> port 1883, stop it and switch off its autostart first. Older Mosquitto 1.x images
+> **won't work**: they don't support `per_listener_settings` and fail with
+> `Error found at …mosquitto.conf:…`.
+
+#### Option C: Debian / Ubuntu / Raspberry Pi OS (no Docker)
+
+```bash
+sudo apt install -y mosquitto mosquitto-clients
+mosquitto -h | head -1    # must say version 2.x
+```
+
+Copy [`mosquitto.conf.example`](tools/mosquitto/mosquitto.conf.example) to
+`/etc/mosquitto/conf.d/ids.conf` and change its paths from `/mosquitto/config/…` and
+`/mosquitto/data/` to `/etc/mosquitto/…` and `/var/lib/mosquitto/`. Then remove the
+`persistence`, `persistence_location` and `log_dest` lines from it, since Debian's main
+`/etc/mosquitto/mosquitto.conf` already sets those. Make sure nothing else in
+`/etc/mosquitto/` defines a `listener`.
+
+Copy [`module.acl.example`](tools/mosquitto/module.acl.example) to
+`/etc/mosquitto/module.acl`, fill in your device ID, then:
+
+```bash
+sudo touch /etc/mosquitto/passwordfile
+sudo mosquitto_passwd -b /etc/mosquitto/passwordfile ha_ids 'choose-a-password'
+sudo chown mosquitto:mosquitto /etc/mosquitto/module.acl /etc/mosquitto/passwordfile
+sudo chmod 0700 /etc/mosquitto/module.acl /etc/mosquitto/passwordfile
+sudo systemctl restart mosquitto
+```
+
+#### Check the broker
+
+From any machine with `mosquitto-clients` (or with `docker exec <container>` in front):
+
+```bash
+mosquitto_sub -h <broker IP> -p 1884 -u ha_ids -P 'choose-a-password' -t test -W 3
+```
+
+`Timed out` means the Home Assistant login works. `not authorised` means the password
+file wasn't read: re-run the `mosquitto_passwd` line and restart the broker.
+
+### 2. Point the module at your broker
+Add a **DNS host override** on your router/firewall for `mqtt.trintel.co.za` only,
+pointing at your **broker's** IP. The module connects to your broker on its next
+reconnect (power-cycle it, or drop its connection, to force one).
+
+### 3. Find your device ID and confirm the module is in
+Watch the broker log (`docker logs -f mosquitto-ids`, or
+`journalctl -u mosquitto -f` without Docker). When the module connects you'll see:
+
+```
+New client connected from <module IP> as <DEVICE_ID> (p3, c1, k60, u'00010000<DEVICE_ID>')
+Received SUBSCRIBE from <DEVICE_ID>
+    00010000/<DEVICE_ID>/+/</+ (QoS 1)
+```
+
+The client ID (after `as`) is your **device ID**. If `module.acl` still has the
+placeholder, fill it in now and restart the broker. Until it matches, the module can
+connect but can't send or receive anything.
+
+- `not authorised` for the module: the broker is checking passwords on 1883. Check
+  that the config starts with `per_listener_settings true` and that the 1883 listener
+  has `allow_anonymous true` and **no** `password_file`.
+- `Denied PUBLISH` / `Denied SUBSCRIBE`: the device ID in `module.acl` is wrong.
 
 ### 4. Install the integration
 **HACS** → ⋮ → *Custom repositories* → add `https://github.com/toadee/ids_ha_local`
@@ -89,8 +205,8 @@ Restart Mosquitto afterwards. Once connected, the module subscribes to
 
 | Field | Value |
 |-------|-------|
-| MQTT broker host / port | your broker, port **1884** with the example config |
-| MQTT username / password | the Home Assistant login from step 3 |
+| MQTT broker host / port | your broker's IP, port **1884** |
+| MQTT username / password | the Home Assistant login from step 1 (e.g. `ha_ids`) |
 | Device ID | from step 3 |
 | Panel code | your arm/disarm code |
 | Partition | the partition to control (usually 1) |
