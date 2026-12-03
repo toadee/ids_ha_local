@@ -42,16 +42,19 @@ never contacted; with it on, the integration relays to Trintel so the app keeps 
 ## Requirements
 
 - An IDS X-series panel with the Hyyp IP module.
-- An MQTT broker on your LAN — the **Mosquitto add-on** in Home Assistant is ideal.
+- A **Mosquitto 2.x** broker on your LAN that you can configure per listener (e.g. the
+  official `eclipse-mosquitto:2` Docker image). The Home Assistant Mosquitto add-on
+  **won't work** for the module: see step 3.
 - The ability to add a local DNS override on your router/firewall.
 - Your panel **arm/disarm code**, and your module's **device ID** (see below).
 
 ## Setup
 
 ### 1. Run a broker
-Install the **Mosquitto** MQTT broker (the Home Assistant add-on, or on any LAN host).
-See [`tools/mosquitto/mosquitto.conf.example`](tools/mosquitto/mosquitto.conf.example)
-for a starting config (anonymous for first bring-up; credentialed once it works).
+Run Mosquitto 2.x on a LAN host with
+[`tools/mosquitto/mosquitto.conf.example`](tools/mosquitto/mosquitto.conf.example) and
+[`tools/mosquitto/module.acl.example`](tools/mosquitto/module.acl.example). It uses two
+ports: **1883** for the module (the only port it dials) and **1884** for Home Assistant.
 
 ### 2. Point the module at your broker
 Add a **DNS host override** on your router/firewall for `mqtt.trintel.co.za` only, so
@@ -59,24 +62,22 @@ the module resolves it to your broker's IP (e.g. your Home Assistant box). The m
 your broker on its next reconnect (power-cycle it, or drop its connection, to force one).
 
 ### 3. Find your device ID and let the module log in
-The module logs in to the broker with its own credentials. Its **client ID** is the
-device ID, its **username** is `00010000` + the device ID, and its **password** is the
-module's cloud MQTT password. Your broker's log shows the device ID when the module first
-tries to connect (e.g. `Client <DEVICE_ID> ... disconnected: not authorised`).
+The module's **client ID** is its device ID and its **username** is `00010000` + the
+device ID. Its **password changes on every connection**, so a broker that checks
+passwords will always refuse it (`not authorised`), however you set up the login.
+That's why port 1883 in the example config doesn't check passwords; instead, the ACL
+only lets the module's username touch the module's own topics.
 
-Add the module as a broker user. In the Mosquitto add-on's configuration:
+Your broker's log shows the device ID when the module connects
+(`New client connected from <module IP> as <DEVICE_ID> (p3, c1, k60, u'00010000<DEVICE_ID>')`).
+Put it in `module.acl`, then add a login for Home Assistant on port 1884:
 
-```yaml
-logins:
-  - username: ha_ids                 # Home Assistant's own login for this integration
-    password: "<your password>"
-  - username: "00010000<DEVICE_ID>"  # the module
-    password: "<module cloud MQTT password>"
+```bash
+mosquitto_passwd -b /mosquitto/config/passwordfile ha_ids '<password>'
 ```
 
-Quote the module's password because it can contain `+` and `/`. Restart the add-on
-afterwards. Until the module can log in, nothing reaches it and the integration shows
-*Module online: off*.
+Restart Mosquitto afterwards. Once connected, the module subscribes to
+`00010000/<DEVICE_ID>/+/</+` and publishes status on `00010000/<DEVICE_ID>/0/>`.
 
 ### 4. Install the integration
 **HACS** → ⋮ → *Custom repositories* → add `https://github.com/toadee/ids_ha_local`
@@ -88,8 +89,8 @@ afterwards. Until the module can log in, nothing reaches it and the integration 
 
 | Field | Value |
 |-------|-------|
-| MQTT broker host / port | your broker (default port 1883) |
-| MQTT username / password | optional, if your broker requires auth |
+| MQTT broker host / port | your broker, port **1884** with the example config |
+| MQTT username / password | the Home Assistant login from step 3 |
 | Device ID | from step 3 |
 | Panel code | your arm/disarm code |
 | Partition | the partition to control (usually 1) |
@@ -151,11 +152,9 @@ frontend cache).
 - An admin-only **IDS Alarm** sidebar panel opens the card full-page.
 - Turning on **debug logging** for the integration writes every MQTT message to the Home
   Assistant log, with codes masked.
-- **Module never answers?** The module doesn't subscribe to its command topic; it relies
-  on a persistent broker session. If it stays silent ~25 s after start, the integration
-  seeds that session on your broker (it briefly connects as the module's client ID). The
-  module gets bumped once, reconnects, and starts hearing commands. There's also a
-  *Seed module session* button and a button in the Debug tab.
+- **Module never answers?** Check your broker's log for its connect line. `not authorised`
+  means the broker is checking its password (see setup step 3). Once connected, the log
+  should show it subscribing to `00010000/<DEVICE_ID>/+/</+`.
 - The card's **Debug** tab (admins only) shows connection and bridge status, a live
   log of all MQTT traffic (panel codes masked as `****`), and a box to send a raw
   `rep state|settings <key>` request to probe the module.

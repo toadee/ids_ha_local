@@ -1,0 +1,5 @@
+# ACL for the module-only listener (port 1883). Replace <DEVICE_ID> with yours.
+# A client must present this username to touch any topic; it then gets only the
+# module's own topic tree.
+user 00010000<DEVICE_ID>
+topic readwrite 00010000/<DEVICE_ID>/#

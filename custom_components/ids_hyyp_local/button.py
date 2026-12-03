@@ -20,7 +20,6 @@ async def async_setup_entry(
     client: IdsLocalClient = hass.data[DOMAIN][entry.entry_id][DATA_CLIENT]
     entities: list[ButtonEntity] = [
         IdsRefreshButton(client, entry),
-        IdsSeedButton(client, entry),
     ]
     entities += [IdsProfileButton(client, entry, p) for p in client.profiles if p.get("id")]
     async_add_entities(entities)
@@ -67,21 +66,3 @@ class IdsRefreshButton(IdsLocalEntity, ButtonEntity):
     async def async_press(self) -> None:
         self._client.request_full_state()
 
-
-class IdsSeedButton(IdsLocalEntity, ButtonEntity):
-    """Re-create the module's command subscription on the local broker."""
-
-    _attr_name = "Seed module session"
-    _attr_icon = "mdi:sprout"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, client: IdsLocalClient, entry: ConfigEntry) -> None:
-        super().__init__(client, entry)
-        self._attr_unique_id = f"{client.device_id}_seed_session"
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        return {"last_result": self._client.seed_status}
-
-    async def async_press(self) -> None:
-        await self._client.async_seed_module_session()

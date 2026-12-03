@@ -72,9 +72,31 @@ Some event codes are still being confirmed.
 
 ## Session
 
-The module never sends SUBSCRIBE; the cloud keeps its subscription to `<base>/</#` in a
-persistent session. Anything that connects to the cloud as the module should use a
-persistent session (clean-session off) so it doesn't wipe that subscription.
+The module connects with MQTT 3.1 (`MQIsdp`, v3), clean session on, keepalive 60s.
+Its username is `00010000<DEVICE_ID>`; its password is 32 characters and **different on
+every connection**, so a local broker can't authenticate it by password.
+
+After connecting it subscribes (QoS 1) to:
+
+```
+00010000/<DEVICE_ID>/+/</+
+```
+
+i.e. commands for any channel: `xseries01` (the panel) and `0` (the module itself).
+
+## Module channel (`0`)
+
+Besides the panel channel, the module publishes its own status on
+`00010000/<DEVICE_ID>/0/>` using a third envelope, `"d"` (data):
+
+```json
+{"d":[<unixtime>,[{"COUNTER":1}]]}
+```
+
+A burst of these (about 500, 50 and 65 bytes) follows every connect. Their exact meaning,
+and whether the cloud answers them on `0/<`, is still being worked out. On the local
+broker the module answers panel requests (`rep …`) within a second, but no unsolicited
+panel events (`<base>/>`) have been seen yet.
 
 ## Implementation
 

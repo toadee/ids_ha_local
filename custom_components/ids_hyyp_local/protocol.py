@@ -57,6 +57,27 @@ def command_sub(device_id: str) -> str:
     return base_topic(device_id) + "/</#"
 
 
+MODULE_CHANNEL = "0"  # the IP module's own channel (status data, "d" messages)
+
+
+def module_topic(device_id: str) -> str:
+    return f"00010000/{device_id}/{MODULE_CHANNEL}"
+
+
+def bridge_down_subs(device_id: str) -> list[str]:
+    """Cloud -> module filters the bridge relays: panel and module channels."""
+    return [command_sub(device_id), module_topic(device_id) + "/</#"]
+
+
+def local_up_subs(device_id: str) -> list[str]:
+    """Module -> cloud filters: panel responses/events and module status."""
+    return [response_sub(device_id), module_topic(device_id) + "/>/#"]
+
+
+def is_panel_topic(device_id: str, topic: str) -> bool:
+    return topic.startswith(base_topic(device_id) + "/")
+
+
 def make_correlation(node: str = LOCAL_CORRELATION_NODE) -> str:
     """Build a request/response correlation token.
 

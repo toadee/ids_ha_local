@@ -1,34 +1,40 @@
-# Mosquitto config for the IDS local setup.
-# Runs on the host your DNS override points mqtt.trintel.co.za at
-# (e.g. your Home Assistant box, if you run the Mosquitto add-on there).
-# The module connects here in plaintext MQTT 3.1; Home Assistant connects here too.
+# Mosquitto 2.x config for the IDS local setup.
+# Runs on the host your DNS override points mqtt.trintel.co.za at.
 #
-# Install (Ubuntu):   sudo apt-get install -y mosquitto mosquitto-clients
-# Run with this file: mosquitto -c /path/to/mosquitto.conf
-# or copy to /etc/mosquitto/conf.d/ids.conf and: sudo systemctl restart mosquitto
+# The module logs in with a static username (00010000 + device ID) but a password
+# that CHANGES ON EVERY CONNECTION, so no password file can ever match it. It also
+# only dials port 1883. So:
+#   - port 1883: no password check, but an ACL limits clients to the module's
+#     username and the module's own topics;
+#   - port 1884: Home Assistant (and anything else), normal logins.
+#
+# The Home Assistant Mosquitto add-on can't do per-listener auth, so run a separate
+# Mosquitto 2.x (e.g. the official eclipse-mosquitto:2 Docker image).
+#
+# Files (paths as seen inside the eclipse-mosquitto container):
+#   /mosquitto/config/module.acl     - see module.acl.example
+#   /mosquitto/config/passwordfile   - create logins with:
+#       mosquitto_passwd -b /mosquitto/config/passwordfile ha_ids '<password>'
+# Restart Mosquitto after changing either file.
 
-listener 1883 0.0.0.0
+per_listener_settings true
 
-# --- Option A: quick test, no auth ---------------------------------------
-# Lets the module and HA connect with any credentials. Fine on a trusted LAN
-# for first bring-up; lock it down (Option B) once it works.
-allow_anonymous true
-
-# --- Option B: require credentials (recommended) -------------------------
-# Comment out "allow_anonymous true" above, then:
-#   1. create the module's account (username is 00010000 + your device id):
-#        sudo mosquitto_passwd -c /etc/mosquitto/ids.passwd 00010000EXAMPLE1234ABCD
-#      (enter the module's cloud MQTT password when prompted)
-#   2. add a Home Assistant account:
-#        sudo mosquitto_passwd /etc/mosquitto/ids.passwd homeassistant
-#   3. enable it here:
-# allow_anonymous false
-# password_file /etc/mosquitto/ids.passwd
-
-# Persist retained messages / subscriptions across restarts.
 persistence true
-persistence_location /var/lib/mosquitto/
+persistence_location /mosquitto/data/
 
-log_dest stderr
+log_dest stdout
+log_type error
 log_type warning
 log_type notice
+connection_messages true
+log_timestamp true
+
+# Port 1883: the alarm module only.
+listener 1883
+allow_anonymous true
+acl_file /mosquitto/config/module.acl
+
+# Port 1884: Home Assistant and everything else.
+listener 1884
+allow_anonymous false
+password_file /mosquitto/config/passwordfile

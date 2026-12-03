@@ -172,7 +172,9 @@ def _async_remove_stale_entities(
         if not uid.startswith(prefix):
             continue
         rest = uid[len(prefix):]
-        if rest.startswith("zone_"):
+        if rest == "seed_session":  # removed in 0.2.6
+            registry.async_remove(ent.entity_id)
+        elif rest.startswith("zone_"):
             try:
                 zone = int(rest.split("_")[1])
             except (IndexError, ValueError):

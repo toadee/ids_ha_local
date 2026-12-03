@@ -6,7 +6,6 @@ import ipaddress
 import logging
 import socket
 import ssl
-import threading
 import time
 from collections import deque
 from typing import Any, Callable
@@ -48,6 +47,9 @@ from .const import (
 )
 from .zones import zone_list
 
+# Seconds after a command to re-read state (arming can take a moment to land).
+REFRESH_AFTER_COMMAND = (1.0, 4.0)
+
 _LOGGER = logging.getLogger(__name__)
 
 # Armed-state strings (align with HA alarm_control_panel states)
@@ -56,7 +58,6 @@ STATE_ARMED_AWAY = "armed_away"
 STATE_ARMED_HOME = "armed_home"
 
 LOG_SIZE = 300
-SEED_AFTER_SILENCE = 25  # seconds without any module reply before seeding
 EVENT_HISTORY = 30
 BYPASS_SPACING = 0.4  # seconds between commands when running a profile
 
@@ -173,6 +174,7 @@ class IdsLocalClient:
         self.log: deque[dict[str, Any]] = deque(maxlen=LOG_SIZE)
         self._log_listeners: set[Callable[[dict[str, Any]], None]] = set()
         self._pending: dict[str, str] = {}               # correlation -> "category key"
+        self._refresh_handles: list[asyncio.TimerHandle] = []
 
         self._client = _make_client(f"ha-ids-{self.device_id}")
         if self.username:
@@ -201,9 +203,6 @@ class IdsLocalClient:
         self.bridge_connected = False
         self.upstream_ip: str | None = None
         self.bridge_status: str = "disabled" if not self.enable_proxy else "starting"
-        self.seed_status: str = "not needed yet"
-        self._auto_seeded = False
-        self._silence_timer: asyncio.TimerHandle | None = None
 
     # ----------------------------------------------------------- lifecycle
 
@@ -215,89 +214,10 @@ class IdsLocalClient:
         self._client.loop_start()
         if self.enable_proxy:
             await self._async_start_bridge()
-        # If the module stays silent after our first poll, its broker session has
-        # no command subscription: seed one (once per start).
-        self._silence_timer = self.hass.loop.call_later(
-            SEED_AFTER_SILENCE, self._check_silence
-        )
-
-    @callback
-    def _check_silence(self) -> None:
-        self._silence_timer = None
-        if self.last_seen is None and self.connected and not self._auto_seeded:
-            self._auto_seeded = True
-            self._log("sys", None, "module silent since start; seeding its broker session")
-            self.hass.async_create_task(self.async_seed_module_session())
-
-    async def async_seed_module_session(self) -> None:
-        """Give the module's broker session a subscription to its command topic.
-
-        The module never sends SUBSCRIBE: it connects with a persistent session
-        (clean-session off) and relies on the broker remembering the subscription.
-        A fresh local broker has no such session, so commands never reach it. We
-        connect briefly as the module's client ID with a persistent session,
-        subscribe, and disconnect. The broker keeps the session; the module (kicked
-        off by the same-ID login) reconnects and inherits it.
-        """
-        result = await self.hass.async_add_executor_job(self._seed_blocking)
-        self.seed_status = result
-        self._log("sys", None, f"session seed: {result}")
-        self._dispatch()
-        # Re-poll once the module has had time to reconnect.
-        self.hass.loop.call_later(15, self.request_full_state)
-
-    def _seed_blocking(self) -> str:
-        done = threading.Event()
-        outcome: dict[str, Any] = {}
-        seeder = _make_client(self.device_id, protocol=mqtt.MQTTv31, clean_session=False)
-        # Log in as the module itself when we know its credentials, so the broker
-        # sees the same user owning the session the module will resume.
-        if self.upstream_pass:
-            seeder.username_pw_set(self.upstream_user, self.upstream_pass)
-            who = self.upstream_user
-        elif self.username:
-            seeder.username_pw_set(self.username, self.password)
-            who = self.username
-        else:
-            who = "anonymous"
-
-        def _on_connect(client, userdata, flags, rc) -> None:
-            outcome["rc"] = rc
-            if rc == 0:
-                client.subscribe(proto.command_sub(self.device_id), qos=1)
-            else:
-                done.set()
-
-        def _on_subscribe(client, userdata, mid, granted_qos) -> None:
-            outcome["granted"] = list(granted_qos)
-            done.set()
-
-        seeder.on_connect = _on_connect
-        seeder.on_subscribe = _on_subscribe
-        try:
-            seeder.connect(self.broker, self.port, 30)
-        except OSError as err:
-            return f"failed to connect: {err}"
-        seeder.loop_start()
-        done.wait(10)
-        seeder.disconnect()
-        seeder.loop_stop()
-        rc = outcome.get("rc")
-        if rc is None:
-            return "no answer from broker"
-        if rc != 0:
-            return (
-                f"broker refused user '{who}' rc={rc} ({mqtt.connack_string(rc)}) - "
-                "add the module's username/password to your broker's logins"
-            )
-        return (
-            f"as '{who}': subscribed {proto.command_sub(self.device_id)} "
-            f"granted {outcome.get('granted')}"
-        )
 
     async def async_stop(self) -> None:
-        if self._silence_timer is not None:
-            self._silence_timer.cancel()
+        for handle in self._refresh_handles:
+            handle.cancel()
         await self.hass.async_add_executor_job(self._client.loop_stop)
         await self.hass.async_add_executor_job(self._client.disconnect)
         if self._bridge is not None:
@@ -422,7 +342,7 @@ class IdsLocalClient:
         if rc == 0:
             self.stats["bridge_up"] += 1
             self.bridge_status = "connected"
-            client.subscribe(proto.command_sub(self.device_id), qos=1)
+            client.subscribe([(t, 1) for t in proto.bridge_down_subs(self.device_id)])
             _LOGGER.info("ids_hyyp_local: cloud bridge up (Hyyp app active)")
         else:
             self.bridge_status = f"rejected rc={rc} ({mqtt.connack_string(rc)})"
@@ -457,7 +377,9 @@ class IdsLocalClient:
             self._dispatch()
             return
         self.connected_since = time.time()
-        client.subscribe(proto.response_sub(self.device_id))  # also matches "/>"
+        # Panel responses/events (".../>/#" also matches ".../>") plus the
+        # module's own status channel, which the bridge must relay too.
+        client.subscribe([(t, 0) for t in proto.local_up_subs(self.device_id)])
         _LOGGER.info("ids_hyyp_local: connected to %s:%s", self.broker, self.port)
         self._log("sys", None, f"connected to {self.broker}:{self.port}")
         self.hass.loop.call_soon_threadsafe(self.request_full_state)
@@ -481,6 +403,11 @@ class IdsLocalClient:
             self._bridge.publish(topic, msg.payload, qos=1)
             self._log("^cloud", topic, msg.payload)
         self._log("mod>", topic, msg.payload)
+        if not proto.is_panel_topic(self.device_id, topic):
+            # Module status ("d" messages): still proves the module is alive.
+            self.last_seen = time.time()
+            self._dispatch()
+            return
         self.hass.loop.call_soon_threadsafe(self._process, topic, msg.payload)
 
     # ----------------------------------------------------------- state handling
@@ -603,12 +530,29 @@ class IdsLocalClient:
         """Debug helper: send an arbitrary 'rep <category> <key>' request."""
         await self.hass.async_add_executor_job(self._report, category, key)
 
+    @callback
+    def _refresh_soon(self) -> None:
+        """Re-read site and zone state shortly after a command.
+
+        The module does not reliably push events on the local broker, so
+        without this HA would only notice the change on the next poll.
+        """
+        for handle in self._refresh_handles:
+            handle.cancel()
+        self._refresh_handles = [
+            self.hass.loop.call_later(
+                delay, lambda: self.hass.async_create_task(self.async_refresh())
+            )
+            for delay in REFRESH_AFTER_COMMAND
+        ]
+
     async def async_arm_away(self) -> None:
         await self.hass.async_add_executor_job(
             self._publish, proto.cmd_arm_away(self.code, self.partition)
         )
         self.armed_state = STATE_ARMED_AWAY
         self._dispatch()
+        self._refresh_soon()
 
     async def async_arm_home(self, profile: int = 1) -> None:
         await self.hass.async_add_executor_job(
@@ -616,6 +560,7 @@ class IdsLocalClient:
         )
         self.armed_state = STATE_ARMED_HOME
         self._dispatch()
+        self._refresh_soon()
 
     async def async_disarm(self) -> None:
         await self.hass.async_add_executor_job(
@@ -623,10 +568,12 @@ class IdsLocalClient:
         )
         self.armed_state = STATE_DISARMED
         self._dispatch()
+        self._refresh_soon()
 
     async def async_bypass(self, zone: int, bypass: bool = True) -> None:
         cmd = proto.cmd_bypass(self.code, zone) if bypass else proto.cmd_unbypass(self.code, zone)
         await self.hass.async_add_executor_job(self._publish, cmd)
+        self._refresh_soon()
 
     def get_profile(self, profile_id: str) -> dict[str, Any] | None:
         for p in self.profiles:
@@ -704,5 +651,4 @@ class IdsLocalClient:
             "site_state": self.site_state,
             "zones_in_partitions": {str(k): v for k, v in self.zones_in_partitions.items()},
             "stats": dict(self.stats),
-            "seed_status": self.seed_status,
         }

@@ -7,7 +7,7 @@
  *   title: <optional>
  *   debug: true|false   # show the Debug tab (admins only; default true)
  */
-const CARD_VERSION = "0.2.5";
+const CARD_VERSION = "0.2.6";
 
 const STATE_META = {
   disarmed: { label: "Disarmed", icon: "mdi:shield-off-outline", color: "var(--ids-green)" },
@@ -369,7 +369,6 @@ class IdsHyypCard extends HTMLElement {
           "Cloud bridge",
           s.bridge?.enabled ? `${yes(s.bridge.connected)} <span class="muted">${esc(s.bridge.status)} · ${esc(s.bridge.host)}${s.bridge.ip && s.bridge.ip !== s.bridge.host ? " → " + esc(s.bridge.ip) : ""}</span>` : `<span class="muted">disabled</span>`
         )}
-        ${row("Module session seed", `<span class="muted">${esc(s.seed_status || "")}</span>`)}
         ${s.bridge?.enabled ? row("Bridge up / down", `${s.stats?.bridge_up ?? 0} / ${s.stats?.bridge_down ?? 0}`) : ""}`;
   }
 
@@ -380,7 +379,6 @@ class IdsHyypCard extends HTMLElement {
         <input id="pkey" placeholder="key, e.g. zones, site" value="${esc(this._probeKey || "")}" />
         <button class="small-btn" data-probe>Send rep</button>
         <button class="small-btn" data-cmd="refresh">Refresh all</button>
-        <button class="small-btn" data-cmd="seed" title="Re-create the module's command subscription on your broker (briefly reconnects the module)">Seed session</button>
       </div>
       <div class="logbar">
         <select id="lfilter">
