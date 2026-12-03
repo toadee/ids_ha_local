@@ -7,7 +7,7 @@
  *   title: <optional>
  *   debug: true|false   # show the Debug tab (admins only; default true)
  */
-const CARD_VERSION = "0.2.7";
+const CARD_VERSION = "0.2.8";
 
 const STATE_META = {
   disarmed: { label: "Disarmed", icon: "mdi:shield-off-outline", color: "var(--ids-green)" },
@@ -518,8 +518,8 @@ const STYLE = `
   .zbtn { padding:6px 12px; border-radius:8px; border:1px solid var(--ids-line); background:none; color:var(--primary-text-color); cursor:pointer; font:inherit; font-size:.8rem; }
   .zbtn.on { background:var(--secondary-background-color); color:var(--ids-amber); }
   .events { display:flex; flex-direction:column; }
-  .ev { display:grid; grid-template-columns:72px 1fr; grid-template-rows:auto auto; column-gap:10px; padding:8px 0; border-bottom:1px solid var(--ids-line); }
-  .ev .evt { grid-row:span 2; color:var(--ids-muted); font-variant-numeric:tabular-nums; font-size:.8rem; padding-top:2px; }
+  .ev { display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto auto; column-gap:10px; padding:8px 0; border-bottom:1px solid var(--ids-line); }
+  .ev .evt { grid-row:span 2; min-width:64px; white-space:nowrap; color:var(--ids-muted); font-variant-numeric:tabular-nums; font-size:.8rem; padding-top:2px; }
   .grid { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:.85rem; margin-bottom:12px; }
   .grid .k { color:var(--ids-muted); } .grid .v { word-break:break-all; }
   .probe, .logbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
