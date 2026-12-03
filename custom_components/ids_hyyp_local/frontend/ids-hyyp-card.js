@@ -7,7 +7,7 @@
  *   title: <optional>
  *   debug: true|false   # show the Debug tab (admins only; default true)
  */
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.2.2";
 
 const STATE_META = {
   disarmed: { label: "Disarmed", icon: "mdi:shield-off-outline", color: "var(--ids-green)" },
@@ -359,7 +359,7 @@ class IdsHyypCard extends HTMLElement {
         ${row("Zones in partitions", esc(JSON.stringify(s.zones_in_partitions)))}
         ${row(
           "Cloud bridge",
-          s.bridge?.enabled ? `${yes(s.bridge.connected)} <span class="muted">${esc(s.bridge.status)} · ${esc(s.bridge.host)}</span>` : `<span class="muted">disabled</span>`
+          s.bridge?.enabled ? `${yes(s.bridge.connected)} <span class="muted">${esc(s.bridge.status)} · ${esc(s.bridge.host)}${s.bridge.ip && s.bridge.ip !== s.bridge.host ? " → " + esc(s.bridge.ip) : ""}</span>` : `<span class="muted">disabled</span>`
         )}
         ${s.bridge?.enabled ? row("Bridge up / down", `${s.stats?.bridge_up ?? 0} / ${s.stats?.bridge_down ?? 0}`) : ""}`;
   }

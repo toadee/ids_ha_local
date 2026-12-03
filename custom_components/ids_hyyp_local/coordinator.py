@@ -85,6 +85,53 @@ def _resolves_to_private(host: str) -> bool:
     return bool(addrs) and all(a.is_private or a.is_loopback for a in addrs)
 
 
+PUBLIC_DNS = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
+
+
+def _public_resolve(host: str) -> list[str]:
+    """Resolve host's IPv4 addresses via public DNS, bypassing any LAN override.
+
+    The DNS override that sends the module to the local broker usually covers the
+    whole Trintel domain, so the system resolver can't find the real cloud.
+    """
+    import random
+    import struct
+
+    query = struct.pack(">HHHHHH", random.randint(0, 65535), 0x0100, 1, 0, 0, 0)
+    query += b"".join(bytes([len(p)]) + p.encode() for p in host.split(".")) + b"\0"
+    query += struct.pack(">HH", 1, 1)
+    for server in PUBLIC_DNS:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(3)
+                sock.sendto(query, (server, 53))
+                data = sock.recv(1024)
+            answers = struct.unpack(">H", data[6:8])[0]
+            i = 12
+            while data[i]:
+                i += data[i] + 1
+            i += 5
+            ips: list[str] = []
+            for _ in range(answers):
+                if data[i] & 0xC0 == 0xC0:
+                    i += 2
+                else:
+                    while data[i]:
+                        i += data[i] + 1
+                    i += 1
+                rtype, _cls, _ttl, rlen = struct.unpack(">HHIH", data[i : i + 10])
+                i += 10
+                if rtype == 1 and rlen == 4:
+                    ips.append(socket.inet_ntoa(data[i : i + 4]))
+                i += rlen
+            ips = [ip for ip in ips if ipaddress.ip_address(ip).is_global]
+            if ips:
+                return ips
+        except (OSError, IndexError, struct.error):
+            continue
+    return []
+
+
 class IdsLocalClient:
     """Owns the MQTT connection and the decoded panel state for one entry."""
 
@@ -146,6 +193,7 @@ class IdsLocalClient:
         self.upstream_clientid: str = cfg.get(CONF_UPSTREAM_CLIENTID) or self.device_id
         self._bridge: mqtt.Client | None = None
         self.bridge_connected = False
+        self.upstream_ip: str | None = None
         self.bridge_status: str = "disabled" if not self.enable_proxy else "starting"
 
     # ----------------------------------------------------------- lifecycle
@@ -205,20 +253,30 @@ class IdsLocalClient:
                 "cloud bridge disabled"
             )
             return
+        connect_host = self.upstream_host
         if await self.hass.async_add_executor_job(
             _resolves_to_private, self.upstream_host
         ):
-            self.bridge_status = (
-                f"{self.upstream_host} resolves to a LAN address (DNS override?)"
+            # The LAN DNS override covers this name; ask public DNS instead.
+            ips = await self.hass.async_add_executor_job(
+                _public_resolve, self.upstream_host
             )
-            _LOGGER.error(
-                "ids_hyyp_local: cloud host %s resolves to a local address - the "
-                "bridge would loop back to your own broker. Set the cloud host to "
-                "a name your DNS override does not cover.",
-                self.upstream_host,
+            if not ips:
+                self.bridge_status = (
+                    f"{self.upstream_host} resolves to a LAN address and public "
+                    "DNS lookup failed - enter the cloud IP as the host"
+                )
+                _LOGGER.error("ids_hyyp_local: %s", self.bridge_status)
+                self._log("sys", None, "bridge: " + self.bridge_status)
+                return
+            connect_host = ips[0]
+            self._log(
+                "sys",
+                None,
+                f"bridge: {self.upstream_host} is overridden on the LAN; "
+                f"public DNS gives {', '.join(ips)}, using {connect_host}",
             )
-            self._log("sys", None, "bridge: " + self.bridge_status)
-            return
+        self.upstream_ip = connect_host
 
         # clean_session=False: the cloud keeps the module's subscription in a
         # persistent session (the module never re-subscribes). A clean session
@@ -237,10 +295,10 @@ class IdsLocalClient:
         bridge.on_message = self._bridge_on_message
         bridge.on_subscribe = self._bridge_on_subscribe
         self._bridge = bridge
-        self._log("sys", None, f"bridge: connecting to {self.upstream_host}:{self.upstream_port}")
+        self._log("sys", None, f"bridge: connecting to {connect_host}:{self.upstream_port}")
         try:
             await self.hass.async_add_executor_job(
-                bridge.connect, self.upstream_host, self.upstream_port, 60
+                bridge.connect, connect_host, self.upstream_port, 60
             )
         except Exception as err:  # noqa: BLE001
             self.bridge_status = f"connect failed: {err}"
@@ -509,6 +567,7 @@ class IdsLocalClient:
                 "connected": self.bridge_connected,
                 "status": self.bridge_status,
                 "host": self.upstream_host,
+                "ip": self.upstream_ip,
             },
             "zones": [
                 {
