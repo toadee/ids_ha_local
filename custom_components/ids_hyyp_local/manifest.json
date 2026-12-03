@@ -1,13 +1,27 @@
 {
   "domain": "ids_hyyp_local",
   "name": "IDS Hyyp Local (MQTT)",
-  "codeowners": ["@toadee"],
+  "after_dependencies": [
+    "diagnostics"
+  ],
+  "codeowners": [
+    "@toadee"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/toadee/ids_ha_local",
   "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/toadee/ids_ha_local/issues",
-  "loggers": ["custom_components.ids_hyyp_local"],
-  "requirements": ["paho-mqtt>=1.6.1"],
-  "version": "0.1.1"
+  "loggers": [
+    "custom_components.ids_hyyp_local"
+  ],
+  "requirements": [
+    "paho-mqtt>=1.6.1"
+  ],
+  "version": "0.2.0"
 }

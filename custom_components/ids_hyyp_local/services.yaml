@@ -1,0 +1,19 @@
+arm_profile:
+  fields:
+    profile:
+      required: true
+      example: "Night"
+      selector:
+        text:
+    entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: ids_hyyp_local
+refresh:
+  fields:
+    entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: ids_hyyp_local

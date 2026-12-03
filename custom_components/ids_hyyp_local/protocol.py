@@ -44,7 +44,20 @@ def event_topic(device_id: str) -> str:
 
 # ---------------------------------------------------------------- correlation
 
-def make_correlation(node: str = "haloc0") -> str:
+LOCAL_CORRELATION_NODE = "haloc0"
+
+
+def is_local_correlation(topic: str) -> bool:
+    """True if a response topic answers a request Home Assistant made."""
+    return f">{LOCAL_CORRELATION_NODE}:" in topic
+
+
+def command_sub(device_id: str) -> str:
+    """Filter matching every command published to the module."""
+    return base_topic(device_id) + "/</#"
+
+
+def make_correlation(node: str = LOCAL_CORRELATION_NODE) -> str:
     """Build a request/response correlation token.
 
     The real app uses >cytrus>aws00N:<ms>:<uuid>>:<ms>. The module just echoes
@@ -177,3 +190,55 @@ def decode_zone_value(value: int) -> dict[str, bool | int]:
 def decode_zones(arr: list[int]) -> list[dict[str, bool | int]]:
     """Decode a 'rep state zones' array into per-zone dicts (1-based index in UI)."""
     return [decode_zone_value(v) for v in arr]
+
+
+# ---------------------------------------------------------------- zone bitmaps
+
+def decode_bitmap(arr: list[int]) -> list[int]:
+    """Decode an 8-byte zone bitmap into 1-based zone numbers.
+
+    Byte 0 holds zones 1-8 (LSB = zone 1), byte 1 zones 9-16, and so on, e.g.
+    [255,0,...] -> zones 1-8 and [130,0,...] -> zones 2 and 8.
+    """
+    zones: list[int] = []
+    for byte_idx, byte in enumerate(arr):
+        if not isinstance(byte, int):
+            continue
+        for bit in range(8):
+            if byte & (1 << bit):
+                zones.append(byte_idx * 8 + bit + 1)
+    return zones
+
+
+def decode_bitmap_map(data: dict[str, Any]) -> dict[int, list[int]]:
+    """Decode {"1": [bitmap], ...} into {1: [zones], ...}."""
+    out: dict[int, list[int]] = {}
+    for key, arr in (data or {}).items():
+        try:
+            out[int(key)] = decode_bitmap(arr) if isinstance(arr, list) else []
+        except ValueError:
+            continue
+    return out
+
+
+# ---------------------------------------------------------------- site state
+
+SITE_STATE_DISARMED = 0
+
+
+def is_zones_state(data: Any) -> bool:
+    """'rep state zones' returns a 64-entry per-zone array."""
+    return isinstance(data, list) and len(data) >= 32
+
+
+def is_site_state(data: Any) -> bool:
+    """'rep state site' returns an 8-entry per-partition array."""
+    return isinstance(data, list) and len(data) == 8
+
+
+def redact(payload: str, *secrets: str) -> str:
+    """Mask secrets (e.g. the panel code) inside a JSON payload string."""
+    for secret in secrets:
+        if secret:
+            payload = payload.replace(f'"{secret}"', '"****"')
+    return payload

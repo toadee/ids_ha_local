@@ -19,6 +19,12 @@ module's traffic to the Trintel cloud while Home Assistant controls it locally.
 - 🟢 **Live zones** — a sensor per zone (open/closed), updated from events, no polling lag.
 - 🚫 **Per-zone bypass** — a switch per zone (bypass / unbypass).
 - 🏷️ **Custom zone names** — name the Slider, Garage, etc. in the integration options.
+- 🙈 **Unused zones hidden** — only zones the panel assigns to a partition are shown.
+- 🛡️ **Arming profiles** — named profiles (e.g. *Night*, *Pets out*) that bypass chosen
+  zones and then arm Away or Stay. Each gets a button and works from the card.
+- 📱 **Dashboard card** — a built-in card with arm/stay/disarm, stay profiles, your arming
+  profiles, zones with bypass, an event list, and a debug view.
+- 🩺 **Status sensors** — module online, last seen, broker connection, cloud bridge.
 - ☁️ **Optional cloud bridge** — a toggle to keep the Hyyp app alive, or run fully local
   so nothing ever leaves your network.
 
@@ -76,18 +82,69 @@ MQTT explorer. The MQTT **username** the module uses is `00010000` + that device
 | Keep Hyyp app active | leave off for fully-local; see below to enable |
 
 ### 6. (Optional) Keep the Hyyp app working
-In the integration's **options**, enable *Keep Hyyp app active* and set the module's
-**cloud MQTT password**. The integration then bridges to the Trintel cloud as the module.
-Leave it off to stay fully local.
+In the integration's **Configure → Cloud bridge**, enable *Keep Hyyp app active* and set
+the module's **cloud MQTT password**. The integration then bridges to the Trintel cloud as
+the module. Leave it off to stay fully local.
 
-### 7. Name your zones
-In **options**, give each zone a friendly name (there's a box per zone).
+> The **cloud host must not be the hostname your DNS override redirects**, or the bridge
+> just connects back to your own broker. The default (`mqtt-ha.trintel.co.za`, the name the
+> overridden one points to) avoids this. The *Cloud bridge* sensor and the card's debug
+> view show the bridge status.
+
+### 7. Zones and stay profiles
+In **Configure → Zones**, give each zone (and each of the panel's stay profiles) a
+friendly name. With *Hide zones not assigned to a partition* on (the default), zones the
+panel doesn't use are removed automatically once it reports its layout.
+
+### 8. Arming profiles
+**Configure → Add an arming profile**: give it a name, choose *Away* or *Stay* (with the
+panel stay-profile number), and pick zones to bypass first. Each profile appears as an
+**Arm &lt;name&gt;** button, on the card, and via the `ids_hyyp_local.arm_profile` action:
+
+```yaml
+action: ids_hyyp_local.arm_profile
+data:
+  profile: Night
+```
+
+### 9. Add the card
+The card is bundled and loads automatically. Edit a dashboard → *Add card* → search
+**IDS Hyyp Local**, or add it in YAML:
+
+```yaml
+type: custom:ids-hyyp-card
+title: Alarm
+# entry_id: ...   # only needed with more than one panel
+# debug: false    # hide the Debug tab (it only shows for admins anyway)
+```
+
+If it doesn't show up right after updating, hard-refresh the browser (or clear the app's
+frontend cache).
 
 ## Entities
 
 - `alarm_control_panel` — arm away / arm home (stay) / disarm.
 - `binary_sensor` per zone — open / closed.
 - `switch` per zone — bypass / unbypass.
+- `button` per arming profile, plus *Refresh state*.
+- `sensor` — last event; diagnostic *Last seen* and *Connected since*.
+- `binary_sensor` (diagnostic) — *Module online*, *Broker connection*, *Cloud bridge*.
+
+## Debugging
+
+- The card's **Debug** tab (admins only) shows connection and bridge status, a live
+  log of all MQTT traffic (panel codes masked as `****`), and a box to send a raw
+  `rep state|settings <key>` request to probe the module.
+- *Settings → Devices & Services → IDS Hyyp Local → ⋮ → Download diagnostics* produces a
+  file with codes, passwords and the device ID redacted, safe to attach to an issue.
+
+## What the module reports
+
+Over MQTT the module reports panel state (armed state per partition), zone state
+(open/bypassed), which zones belong to each partition and stay profile, and events.
+It doesn't send firmware, signal or uptime data in normal traffic. *Module online* and
+*Last seen* are based on the module answering polls. Use the debug probe to try other
+report keys.
 
 ## Protocol
 

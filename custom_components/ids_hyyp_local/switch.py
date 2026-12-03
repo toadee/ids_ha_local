@@ -8,13 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import (
-    CONF_ZONE_COUNT,
-    CONF_ZONE_NAMES,
-    DATA_CLIENT,
-    DEFAULT_ZONE_COUNT,
-    DOMAIN,
-)
+from .const import DATA_CLIENT, DOMAIN
 from .coordinator import IdsLocalClient
 from .entity import IdsLocalEntity
 
@@ -23,12 +17,8 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     client: IdsLocalClient = hass.data[DOMAIN][entry.entry_id][DATA_CLIENT]
-    opts = {**entry.data, **entry.options}
-    count = opts.get(CONF_ZONE_COUNT, DEFAULT_ZONE_COUNT)
-    names: dict[str, str] = opts.get(CONF_ZONE_NAMES, {})
     async_add_entities(
-        IdsLocalBypassSwitch(client, entry, zone, names.get(str(zone)))
-        for zone in range(1, count + 1)
+        IdsLocalBypassSwitch(client, entry, zone) for zone in client.active_zones
     )
 
 
@@ -37,13 +27,10 @@ class IdsLocalBypassSwitch(IdsLocalEntity, SwitchEntity):
 
     _attr_icon = "mdi:shield-off-outline"
 
-    def __init__(
-        self, client: IdsLocalClient, entry: ConfigEntry, zone: int, name: str | None
-    ) -> None:
+    def __init__(self, client: IdsLocalClient, entry: ConfigEntry, zone: int) -> None:
         super().__init__(client, entry)
         self._zone = zone
-        base = name or f"Zone {zone}"
-        self._attr_name = f"{base} bypass"
+        self._attr_name = f"{client.zone_name(zone)} bypass"
         self._attr_unique_id = f"{client.device_id}_zone_{zone}_bypass"
 
     @property

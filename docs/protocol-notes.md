@@ -43,10 +43,16 @@ onto the response topic.
 
 `{"x":[<unixtime>, <code>, <data>]}` (code 0 = OK). `data` shape depends on the request:
 
+- `rep state site` → an 8-element array, one entry per partition (0 = disarmed).
 - `rep state zones` → a 64-element per-zone **bitfield**: bit0 (1) = open/violated,
   bit2 (4) = bypassed (e.g. 5 = open + bypassed).
 - `rep settings zones_in_partitions` → `{ "<partition>": [8-byte bitmap], ... }`
 - `rep settings zones_in_stayprofiles` → `{ "<profile>": [8-byte bitmap], ... }`
+
+Zone bitmaps are 8 bytes, LSB first: byte 0 bit 0 = zone 1 … bit 7 = zone 8, byte 1 =
+zones 9-16, and so on. E.g. `[255,0,…]` = zones 1-8, `[130,0,…]` = zones 2 and 8.
+
+A non-zero response code (e.g. 203) has been seen; its meaning is unconfirmed.
 
 ## Event envelope (from module, unsolicited)
 
@@ -59,8 +65,16 @@ onto the response topic.
 | 2         | disarmed         |                    |
 | 1         | armed stay       | tentative          |
 | 7         | armed away       | tentative          |
+| 0         | exit delay       | tentative          |
+| 54, 85    | unknown          | 85's data looks like a stay-profile bitmap |
 
 Some event codes are still being confirmed.
+
+## Session
+
+The module never sends SUBSCRIBE; the cloud keeps its subscription to `<base>/</#` in a
+persistent session. Anything that connects to the cloud as the module should use a
+persistent session (clean-session off) so it doesn't wipe that subscription.
 
 ## Implementation
 

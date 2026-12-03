@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "IDS Hyyp Local (MQTT)",
-        "description": "Connect to the MQTT broker your IP module talks to. Point the module at this broker with a DNS override for mqtt.trintel.co.za.",
+        "description": "Connect to the MQTT broker your IP module talks to. Point the module at this broker with a DNS override.",
         "data": {
           "broker": "MQTT broker host",
           "port": "MQTT port",
@@ -12,7 +12,7 @@
           "device_id": "Device ID (e.g. EXAMPLE1234ABCD)",
           "code": "Panel arm/disarm code",
           "partition": "Partition to control",
-          "zone_count": "Number of zones to expose",
+          "zone_count": "Maximum zones (until the panel reports which are in use)",
           "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)"
         }
       }
@@ -24,20 +24,119 @@
   "options": {
     "step": {
       "init": {
-        "title": "IDS Hyyp Local options",
-        "description": "Name your zones and tune behaviour. Leave a zone name blank to keep the default.",
+        "title": "IDS Hyyp Local",
+        "menu_options": {
+          "connection": "Connection & panel code",
+          "bridge": "Cloud bridge (Hyyp app)",
+          "zones": "Zones & stay-profile names",
+          "profile_add": "Add an arming profile",
+          "profile_edit": "Edit an arming profile",
+          "profile_remove": "Remove arming profiles"
+        }
+      },
+      "connection": {
+        "title": "Connection",
         "data": {
           "broker": "MQTT broker host",
           "port": "MQTT port",
           "username": "MQTT username",
           "password": "MQTT password",
-          "poll_interval": "State refresh interval (seconds, 0 = events only)",
-          "enable_proxy": "Keep Hyyp app active (bridge to Trintel cloud)",
+          "code": "Panel arm/disarm code",
+          "partition": "Partition to control",
+          "poll_interval": "State refresh interval (seconds, 0 = events only)"
+        }
+      },
+      "bridge": {
+        "title": "Cloud bridge",
+        "description": "Relays the module to the Trintel cloud so the Hyyp app keeps working. The cloud host must NOT be the name your DNS override redirects (use mqtt-ha.trintel.co.za).",
+        "data": {
+          "enable_proxy": "Keep Hyyp app active",
           "upstream_host": "Cloud broker host",
           "upstream_port": "Cloud broker port",
           "upstream_username": "Cloud MQTT username (blank = auto from device ID)",
           "upstream_password": "Cloud MQTT password (from the module's CONNECT)",
           "upstream_clientid": "Cloud client ID (blank = device ID)"
+        }
+      },
+      "zones": {
+        "title": "Zones",
+        "description": "With 'hide unused zones' on, only zones the panel assigns to a partition are shown. Leave a name blank to keep the default.",
+        "data": {
+          "hide_unused_zones": "Hide zones not assigned to a partition",
+          "zone_count": "Maximum zones (used when not hiding)",
+          "stay_name_1": "Panel stay profile 1 name",
+          "stay_name_2": "Panel stay profile 2 name",
+          "stay_name_3": "Panel stay profile 3 name",
+          "stay_name_4": "Panel stay profile 4 name"
+        }
+      },
+      "profile_add": {
+        "title": "Add arming profile",
+        "description": "A profile bypasses the chosen zones, then arms Away, or Stay using the panel's stay profile number.",
+        "data": {
+          "name": "Name",
+          "mode": "Arm mode",
+          "stay_profile": "Panel stay profile (Stay mode only)",
+          "bypass": "Zones to bypass first"
+        }
+      },
+      "profile_edit": {
+        "title": "Edit arming profile",
+        "data": {
+          "profile": "Profile"
+        }
+      },
+      "profile_edit_form": {
+        "title": "Edit {profile}",
+        "data": {
+          "name": "Name",
+          "mode": "Arm mode",
+          "stay_profile": "Panel stay profile (Stay mode only)",
+          "bypass": "Zones to bypass first"
+        }
+      },
+      "profile_remove": {
+        "title": "Remove arming profiles",
+        "data": {
+          "profiles": "Profiles to remove"
+        }
+      }
+    },
+    "error": {
+      "name_required": "Give the profile a name.",
+      "name_exists": "A profile with that name already exists."
+    }
+  },
+  "selector": {
+    "profile_mode": {
+      "options": {
+        "away": "Away",
+        "stay": "Stay"
+      }
+    }
+  },
+  "services": {
+    "arm_profile": {
+      "name": "Arm with profile",
+      "description": "Run a custom arming profile: bypass its zones, then arm.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile name or id."
+        },
+        "entry_id": {
+          "name": "Panel",
+          "description": "Only needed with more than one panel."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Refresh state",
+      "description": "Ask the module for a full state report.",
+      "fields": {
+        "entry_id": {
+          "name": "Panel",
+          "description": "Only needed with more than one panel."
         }
       }
     }
