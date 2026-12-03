@@ -54,8 +54,8 @@ See [`tools/mosquitto/mosquitto.conf.example`](tools/mosquitto/mosquitto.conf.ex
 for a starting config (anonymous for first bring-up; credentialed once it works).
 
 ### 2. Point the module at your broker
-Add a **DNS override** on your router/firewall so the module resolves the Hyyp broker
-hostname to your broker's IP (e.g. your Home Assistant box). The module then connects to
+Add a **DNS host override** on your router/firewall for `mqtt.trintel.co.za` only, so
+the module resolves it to your broker's IP (e.g. your Home Assistant box). The module then connects to
 your broker on its next reconnect (power-cycle it, or drop its connection, to force one).
 
 ### 3. Find your device ID
@@ -86,10 +86,11 @@ In the integration's **Configure → Cloud bridge**, enable *Keep Hyyp app activ
 the module's **cloud MQTT password**. The integration then bridges to the Trintel cloud as
 the module. Leave it off to stay fully local.
 
-> The **cloud host must not be the hostname your DNS override redirects**, or the bridge
-> just connects back to your own broker. The default (`mqtt-ha.trintel.co.za`, the name the
-> overridden one points to) avoids this. The *Cloud bridge* sensor and the card's debug
-> view show the bridge status.
+> Only override **`mqtt.trintel.co.za`** (the name the module looks up). Don't override
+> `mqtt-ha.trintel.co.za` or the whole `trintel.co.za` domain: the bridge dials
+> `mqtt-ha.trintel.co.za` and needs to reach the real cloud. If your DNS does redirect it
+> anyway, the bridge notices and looks the address up through public DNS instead. The
+> *Cloud bridge* sensor and the card's debug view show what it connected to.
 
 ### 7. Zones and stay profiles
 In **Configure → Zones**, give each zone (and each of the panel's stay profiles) a
