@@ -31,6 +31,7 @@ from .const import (
     CONF_UPSTREAM_HOST,
     CONF_UPSTREAM_PASSWORD,
     CONF_UPSTREAM_PORT,
+    CONF_UPSTREAM_SNI,
     CONF_UPSTREAM_USERNAME,
     CONF_USERNAME,
     CONF_ZONE_NAMES,
@@ -186,11 +187,14 @@ class IdsLocalClient:
             host = DEFAULT_UPSTREAM_HOST
         self.upstream_host: str = host
         self.upstream_port: int = cfg.get(CONF_UPSTREAM_PORT, DEFAULT_UPSTREAM_PORT)
-        self.upstream_user: str = cfg.get(
-            CONF_UPSTREAM_USERNAME
-        ) or (UPSTREAM_USERNAME_PREFIX + self.device_id)
-        self.upstream_pass: str | None = cfg.get(CONF_UPSTREAM_PASSWORD) or None
+        self.upstream_user: str = (cfg.get(CONF_UPSTREAM_USERNAME) or "").strip() or (
+            UPSTREAM_USERNAME_PREFIX + self.device_id
+        )
+        self.upstream_pass: str | None = (cfg.get(CONF_UPSTREAM_PASSWORD) or "").strip() or None
         self.upstream_clientid: str = cfg.get(CONF_UPSTREAM_CLIENTID) or self.device_id
+        # TLS server name (SNI). The module sends mqtt.trintel.co.za and the cloud
+        # uses it to route the login; without it logins are refused (rc=5).
+        self.upstream_sni: str = cfg.get(CONF_UPSTREAM_SNI) or OVERRIDDEN_UPSTREAM_HOST
         self._bridge: mqtt.Client | None = None
         self.bridge_connected = False
         self.upstream_ip: str | None = None
@@ -294,11 +298,28 @@ class IdsLocalClient:
         bridge.on_disconnect = self._bridge_on_disconnect
         bridge.on_message = self._bridge_on_message
         bridge.on_subscribe = self._bridge_on_subscribe
+
+        # Dial connect_host (possibly a public-DNS IP) but present the cloud's
+        # hostname in TLS SNI, as the module does: paho uses its `host` for SNI and
+        # for the TCP connect, so override just the TCP part.
+        port = self.upstream_port
+
+        def _dial() -> socket.socket:
+            return socket.create_connection((connect_host, port), timeout=15)
+
+        bridge._create_socket_connection = _dial  # noqa: SLF001
         self._bridge = bridge
-        self._log("sys", None, f"bridge: connecting to {connect_host}:{self.upstream_port}")
+        pw = self.upstream_pass
+        self._log(
+            "sys",
+            None,
+            f"bridge: connecting to {connect_host}:{port} (SNI {self.upstream_sni}) "
+            f"as client '{self.upstream_clientid}', user '{self.upstream_user}', "
+            f"password {len(pw)} chars, MQTT 3.1",
+        )
         try:
             await self.hass.async_add_executor_job(
-                bridge.connect, connect_host, self.upstream_port, 60
+                bridge.connect, self.upstream_sni, port, 60
             )
         except Exception as err:  # noqa: BLE001
             self.bridge_status = f"connect failed: {err}"

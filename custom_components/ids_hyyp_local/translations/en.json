@@ -55,7 +55,8 @@
           "upstream_port": "Cloud broker port",
           "upstream_username": "Cloud MQTT username (blank = auto from device ID)",
           "upstream_password": "Cloud MQTT password (from the module's CONNECT)",
-          "upstream_clientid": "Cloud client ID (blank = device ID)"
+          "upstream_clientid": "Cloud client ID (blank = device ID)",
+          "upstream_sni": "TLS server name / SNI (blank = mqtt.trintel.co.za)"
         }
       },
       "zones": {

@@ -36,6 +36,7 @@ from .const import (
     CONF_UPSTREAM_HOST,
     CONF_UPSTREAM_PASSWORD,
     CONF_UPSTREAM_PORT,
+    CONF_UPSTREAM_SNI,
     CONF_UPSTREAM_USERNAME,
     CONF_USERNAME,
     CONF_ZONE_COUNT,
@@ -190,6 +191,7 @@ class IdsLocalOptionsFlow(OptionsFlow):
                 _opt(CONF_UPSTREAM_USERNAME, cur.get(CONF_UPSTREAM_USERNAME, "")): str,
                 _opt(CONF_UPSTREAM_PASSWORD, cur.get(CONF_UPSTREAM_PASSWORD, "")): str,
                 _opt(CONF_UPSTREAM_CLIENTID, cur.get(CONF_UPSTREAM_CLIENTID, "")): str,
+                _opt(CONF_UPSTREAM_SNI, cur.get(CONF_UPSTREAM_SNI, "")): str,
             }
         )
         return self.async_show_form(step_id="bridge", data_schema=schema)
