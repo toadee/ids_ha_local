@@ -151,7 +151,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     if interval and interval > 0:
         async def _poll(_now) -> None:
-            await client.async_refresh()
+            await client.async_poll()
 
         entry.async_on_unload(
             async_track_time_interval(hass, _poll, timedelta(seconds=interval))

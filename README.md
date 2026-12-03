@@ -16,7 +16,7 @@ module's traffic to the Trintel cloud while Home Assistant controls it locally.
 ## Features
 
 - 🏠 **Local control** — arm away, arm home (stay), disarm.
-- 🟢 **Live zones** — a sensor per zone (open/closed), updated from events, no polling lag.
+- 🟢 **Live zones** — a sensor per zone (open/closed), polled locally every second by default (polls never reach the cloud).
 - 🚫 **Per-zone bypass** — a switch per zone (bypass / unbypass).
 - 🏷️ **Custom zone names** — name the Slider, Garage, etc. in the integration options.
 - 🙈 **Unused zones hidden** — only zones the panel assigns to a partition are shown.

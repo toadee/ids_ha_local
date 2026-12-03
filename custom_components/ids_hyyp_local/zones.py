@@ -32,4 +32,6 @@ def online_timeout(entry: ConfigEntry) -> float:
     interval = {**entry.data, **entry.options}.get(
         CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL
     )
-    return max(3 * (interval or DEFAULT_POLL_INTERVAL), 180)
+    if not interval:
+        return 180.0  # no polling: rely on the module's own status messages
+    return max(3 * interval, 15)

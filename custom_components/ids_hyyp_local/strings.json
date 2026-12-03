@@ -43,7 +43,7 @@
           "password": "MQTT password",
           "code": "Panel arm/disarm code",
           "partition": "Partition to control",
-          "poll_interval": "State refresh interval (seconds, 0 = events only)"
+          "poll_interval": "State poll interval in seconds (local only, never reaches the cloud; 0 = off)"
         }
       },
       "bridge": {

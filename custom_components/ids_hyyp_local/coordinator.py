@@ -60,6 +60,14 @@ STATE_ARMED_HOME = "armed_home"
 LOG_SIZE = 300
 EVENT_HISTORY = 30
 BYPASS_SPACING = 0.4  # seconds between commands when running a profile
+POLL_REPLY_TIMEOUT = 5.0  # give up on an unanswered poll after this long
+HEARTBEAT_DISPATCH = 10.0  # update HA at least this often while polls arrive
+
+
+def _strip_ts(payload: bytes) -> bytes:
+    """Drop the leading timestamp of an {"x":[ts,...]} reply, for change checks."""
+    head, sep, rest = payload.partition(b",")
+    return rest if sep and head.startswith(b'{"x":[') else payload
 
 
 def _make_client(
@@ -175,6 +183,12 @@ class IdsLocalClient:
         self._log_listeners: set[Callable[[dict[str, Any]], None]] = set()
         self._pending: dict[str, str] = {}               # correlation -> "category key"
         self._refresh_handles: list[asyncio.TimerHandle] = []
+        # Fast polling: correlations of outstanding poll requests -> sent time,
+        # the last reply payload per poll request (to log only changes), and
+        # when HA was last told about an update.
+        self._poll_pending: dict[str, float] = {}
+        self._poll_last_payload: dict[str, bytes] = {}
+        self._last_dispatch = 0.0
 
         self._client = _make_client(f"ha-ids-{self.device_id}")
         if self.username:
@@ -402,7 +416,15 @@ class IdsLocalClient:
         ):
             self._bridge.publish(topic, msg.payload, qos=1)
             self._log("^cloud", topic, msg.payload)
-        self._log("mod>", topic, msg.payload)
+        corr = topic.split("/>/", 1)[1] if "/>/" in topic else ""
+        if corr in self._poll_pending:
+            # Reply to a routine poll: log it only when the answer changed.
+            request = self._pending.get(corr, "")
+            if self._poll_last_payload.get(request) != _strip_ts(msg.payload):
+                self._poll_last_payload[request] = _strip_ts(msg.payload)
+                self._log("mod>", topic, msg.payload)
+        else:
+            self._log("mod>", topic, msg.payload)
         if not proto.is_panel_topic(self.device_id, topic):
             # Module status ("d" messages): still proves the module is alive.
             self.last_seen = time.time()
@@ -420,10 +442,27 @@ class IdsLocalClient:
         kind = parsed.get("kind")
         if kind == "response":
             corr = topic.split("/>/", 1)[1] if "/>/" in topic else ""
+            polled = self._poll_pending.pop(corr, None) is not None
+            before = self._state_key() if polled else None
             self._handle_response(parsed, self._pending.pop(corr, None))
+            # A poll that changed nothing doesn't need to wake HA, apart from a
+            # periodic heartbeat that keeps "Module online" current.
+            if (
+                polled
+                and self._state_key() == before
+                and time.time() - self._last_dispatch < HEARTBEAT_DISPATCH
+            ):
+                return
         elif kind == "event":
             self._handle_event(parsed)
         self._dispatch()
+
+    def _state_key(self) -> tuple:
+        return (
+            repr(self.zones),
+            repr(self.site_state),
+            self.armed_state,
+        )
 
     def _handle_response(self, parsed: dict[str, Any], request: str | None) -> None:
         data = parsed.get("data")
@@ -484,6 +523,7 @@ class IdsLocalClient:
 
     def _dispatch(self) -> None:
         # Safe to call from either the paho network thread or the HA loop.
+        self._last_dispatch = time.time()
         self.hass.loop.call_soon_threadsafe(
             async_dispatcher_send, self.hass, SIGNAL_UPDATE.format(self.entry.entry_id)
         )
@@ -501,8 +541,15 @@ class IdsLocalClient:
 
     # ----------------------------------------------------------- outgoing
 
-    def _publish(self, corr_payload: tuple[str, str], request: str | None = None) -> None:
+    def _publish(
+        self,
+        corr_payload: tuple[str, str],
+        request: str | None = None,
+        quiet: bool = False,
+    ) -> None:
         corr, payload = corr_payload
+        if quiet:
+            self._poll_pending[corr] = time.time()
         if request:
             self._pending[corr] = request
             if len(self._pending) > 100:  # drop stale correlations
@@ -510,10 +557,11 @@ class IdsLocalClient:
         topic = proto.command_topic(self.device_id)
         self._client.publish(topic, payload, qos=0)
         self.stats["tx"] += 1
-        self._log("<ha", topic, payload)
+        if not quiet:
+            self._log("<ha", topic, payload)
 
-    def _report(self, category: str, key: str) -> None:
-        self._publish(proto.cmd_report(category, key), f"{category} {key}")
+    def _report(self, category: str, key: str, quiet: bool = False) -> None:
+        self._publish(proto.cmd_report(category, key), f"{category} {key}", quiet)
 
     @callback
     def request_full_state(self) -> None:
@@ -525,6 +573,20 @@ class IdsLocalClient:
     async def async_refresh(self) -> None:
         await self.hass.async_add_executor_job(self._report, "state", "site")
         await self.hass.async_add_executor_job(self._report, "state", "zones")
+
+    async def async_poll(self) -> None:
+        """Routine state poll. Local only: replies to HA's requests are never
+        forwarded to the cloud. Skipped while the previous poll is unanswered,
+        so a slow panel can't build up a queue; only changes are logged."""
+        now = time.time()
+        for corr, sent in list(self._poll_pending.items()):
+            if now - sent > POLL_REPLY_TIMEOUT:
+                self._poll_pending.pop(corr, None)
+                self._pending.pop(corr, None)
+        if self._poll_pending or not self.connected:
+            return
+        await self.hass.async_add_executor_job(self._report, "state", "site", True)
+        await self.hass.async_add_executor_job(self._report, "state", "zones", True)
 
     async def async_raw_report(self, category: str, key: str) -> None:
         """Debug helper: send an arbitrary 'rep <category> <key>' request."""
